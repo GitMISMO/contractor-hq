@@ -834,6 +834,60 @@ function tracked(dir) {
     noErrors(s.errs); await s.close();
   });
 
+  /* CN-102 (Nov 28, 2026): the preview (Setup › View As) sends no save at all, and the sign-in
+     chip's View As, which the relay refuses with 403 VIEW_ONLY, is told plainly without signing out. */
+  await check('View As: the preview sends no save, and a 403 VIEW_ONLY is said plainly', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('READ-ONLY AT THE WIRE') < 0) return;
+    const toastSeen = async (p, re) => p.waitForFunction(r => [...document.querySelectorAll('.toast')].some(t => new RegExp(r).test(t.textContent)), re.source, { timeout: 4000 }).then(() => true, () => false);
+    const saveHours = async (s) => {
+      const p = s.page;
+      await nav(p, 'My Hours'); await wait(s, 500);
+      await p.click('[data-hrow]'); await wait(s, 500);
+      await p.fill('#ph-num', '2');
+      await p.click('#ph-keep'); await wait(s, 300);
+      await p.click('#h-save');
+    };
+    // 1. The preview, as Jonna: pressing Save sends nothing, and nor does any save function called directly.
+    let store = mkStore();
+    let s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500); await nav(s.page, 'View As');
+    await s.page.selectOption('#va-co', 'northwind'); await wait(s, 200);
+    const pick = await s.page.$$eval('#va-who option', os => (os.find(o => /Casey/.test(o.textContent)) || os[os.length - 1]).value);
+    await s.page.selectOption('#va-who', pick);
+    await s.page.click('#va-go'); await wait(s, 1500);
+    const writesBefore = store.log.length;
+    await saveHours(s);
+    expect(await toastSeen(s.page, /Nothing saves while you are viewing as/), 'the preview did not say nothing saves');
+    const direct = await s.page.evaluate(async () => {
+      const R = window.MISMO_RELAY, out = [];
+      const tries = [
+        () => R.commit('so-northwind', [R.jsonFile('hours/x.json', {})], 'x'),
+        () => R.update('so-northwind', 'hours/x.json', d => d, 'x', {}),
+        () => R.writeData('team-hq', 'sodrafts', {}, null),
+        () => R.updateData('team-hq', 'sodrafts', d => d)];
+      for (const t of tries) { try { await t(); out.push('saved'); } catch (e) { out.push(e.readOnly ? 'refused' : 'other: ' + e.message); } }
+      return { out, locked: R.readOnly() };
+    });
+    expect(direct.locked && direct.out.every(x => x === 'refused'), 'a save got past the preview: ' + JSON.stringify(direct));
+    expect(store.log.length === writesBefore, 'the preview sent a save to the relay: ' + JSON.stringify(store.log.slice(writesBefore)));
+    await s.page.click('#va-out'); await wait(s, 1200);
+    expect(!(await s.page.evaluate(() => window.MISMO_RELAY.readOnly())), 'saving stayed locked after Back to My View');
+    noErrors(s.errs); await s.close();
+    // 2. The sign-in chip's View As: the relay refuses with 403 VIEW_ONLY; the page says so and stays open.
+    store = mkStore();
+    s = await open(opts({ who: 'caseyViewed', store }));
+    await wait(s, 3500);
+    expect(await s.page.$('#rs-viewas'), 'the shared View As bar is missing');
+    await saveHours(s);
+    expect(await toastSeen(s.page, /View As is read-only/), 'a 403 VIEW_ONLY was not said plainly');
+    await wait(s, 500);
+    const after = await s.page.evaluate(() => ({ shut: /You Do Not Have Access|Something Went Wrong/.test(document.getElementById('view').innerText), signedIn: !!window.MISMO_RELAY.session() }));
+    expect(store.viewOnlyRefused > 0, 'the save never reached the relay, so its refusal was not tested');
+    expect(!after.shut && after.signedIn, 'a 403 VIEW_ONLY closed the page or signed out: ' + JSON.stringify(after));
+    expect(!store.log.length, 'something was written during View As');
+    noErrors(s.errs); await s.close();
+  });
+
   await check('A new order goes requester › Jonna › VP › company › President, with reminders', async () => {
     const store = mkStore();
     let s = await open(opts({ who: 'admin', store }));

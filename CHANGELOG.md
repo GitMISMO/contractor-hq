@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-11-28
 
+- View As is read-only at the source: while you preview someone's screen (Setup › View As), Contractor HQ sends nothing to be saved at all, not just refuses it on the page. A save refused because the sign-in is read-only (the View As from your initials) is said plainly and keeps you signed in, instead of showing You Do Not Have Access. Help has a new Seeing Someone Else's Screen section (CN-102) [20261128b]
 - Full audit fixes. On a phone, nothing is cut off the right-hand edge of a table any more: a contractor's hours left (Allotted, Used, Remaining) stack under each order with their names, a signer's signed orders show the fee under the title so Download is whole, and any other wide table scrolls inside its box [20261128a]
 - Phone: Back from the Expenses app returns to the page you were on (it used to leave Contractor HQ) [20261128a]
 - Expenses app: someone without expenses switched on no longer sees Snap a Receipt, Add by Hand or the policy i, which had nothing to open [20261128a]

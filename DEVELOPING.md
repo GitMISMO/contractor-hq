@@ -97,8 +97,14 @@ figures, a token or a password here. The checks look for keys and tokens on ever
   version. **Never write a whole file you read earlier**: always pass a change function.
 - Nothing is deleted: ended orders, taken-back invoices, withdrawn reviews and removed templates
   are kept with a state, not removed.
-- **View As** never saves: every write is refused while viewing as someone (`refuse()` near the
-  top of the main script).
+- **View As** never saves (CN-102, Nov 28, 2026). Two locks: the main script's `R` refuses
+  `update`, `commit`, `updateData` and `writeData` while viewing as someone (`refuse()` near the top
+  of the main script), and entering View As calls `MISMO_RELAY.readOnly(true)`, so the relay module's
+  `send()` refuses every POST and PUT before `fetch`: **no save leaves the browser while previewing**,
+  whichever function asks. Back to My View unlocks it. Never route a save around `send()`.
+- **403 VIEW_ONLY** is the relay's own refusal for a read-only sign-in (the sign-in chip's View As,
+  or a View-only account). `fail()` marks it `viewOnly`/`readOnly` and **not** `closed`, so `failed()`
+  says it plainly in a toast and nobody is signed out or shown "You Do Not Have Access".
 
 ## Sign-In, Lockouts and View As
 
@@ -114,7 +120,12 @@ figures, a token or a password here. The checks look for keys and tokens on ever
   `localStorage` (`app-session`) for eight hours so closing the app does not sign the person out;
   Sign Out clears both.
 - **View As** (Setup › View As): Jonna sees exactly what a company person, a contractor, the VP or the
-  President sees, read-only. Use it to check a change from someone else's side.
+  President sees, read-only. Use it to check a change from someone else's side. It has to show one
+  person at one company (many contractors have no account of their own), so it stays Contractor HQ's
+  own preview, but it sends reads only (see How saving works). For someone who has an account, the
+  sign-in chip's **View As** (`/assets/session.js`, 30 minutes) shows the site exactly as they see it,
+  and the relay refuses its saves with 403 VIEW_ONLY. Setup › View As is hidden while that is on.
+  The checks test both (View As check; `caseyViewed` in `tests/harness.js` is a View As token).
 - `review.html` uses the shared resources.mismo.org sign-in and needs Team HQ access.
 
 ## How a Change Goes Live, and How to Roll Back

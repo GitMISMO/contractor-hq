@@ -21,6 +21,8 @@ const USERS = {
   president: { name: S.president.name, email: S.president.email, access: { 'so-northwind': 'staff', 'so-bluebird': 'staff' } },
   casey: { name: 'Casey Contractor', email: 'casey@northwind.test', access: { 'so-northwind-hours': 'staff' } },
   sam: { name: 'Sam Signer', email: 'sam@northwind.test', access: { 'so-northwind': 'staff' } },
+  // The sign-in chip's View As (CN-102): Jonna viewing as Casey. The relay refuses every save from this token with 403 VIEW_ONLY.
+  caseyViewed: { name: 'Casey Contractor', email: 'casey@northwind.test', access: { 'so-northwind-hours': 'staff' }, viewAs: { by: S.admin.email } },
   riley: { name: S.reviewer.name, email: S.reviewer.email, access: { 'team-hq': 'staff' } }
 };
 let SHA = 1;
@@ -81,6 +83,7 @@ async function open(opts) {
   const t0 = opts.now ? new Date(opts.now).getTime() : Date.now();
   if (opts.now) await page.clock.setFixedTime(new Date(opts.now));
   const sess = { token: 't', name: u.name, email: u.email, access: u.access, expiresAt: new Date(t0 + 8 * 3600e3).toISOString() };
+  if (u.viewAs) sess.viewAs = Object.assign({ until: sess.expiresAt }, u.viewAs);
   if (!opts.noSession) {
     await ctx.addInitScript(([s]) => {
       // Seeded once per tab, like a real sign-in: a reload after signing out must stay signed out.
@@ -143,6 +146,8 @@ function relay(route, req, url, u, store) {
   }
   const acc = u.access[proj];
   if (!acc) return json(403, { error: 'NO_ACCESS' });
+  // The real relay's view-only guard: a View As token reads, and every save is refused (CN-102).
+  if (u.viewAs && m !== 'GET') { store.viewOnlyRefused = (store.viewOnlyRefused || 0) + 1; return json(403, { error: 'VIEW_ONLY', message: 'View only.' }); }
   // A relay just woken up that GitHub turns away for its first few reads (store.flaky = how many).
   if (m === 'GET' && store.flaky > 0) { store.flaky--; store.refused = (store.refused || 0) + 1; return json(502, { error: 'GITHUB', status: 403 }); }
   const key = proj + '|' + rest;

@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261128a">
+<meta name="so-version" content="20261128b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -2388,6 +2388,13 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
        should say so rather than retry or show an empty screen as if it were
        an empty folder. */
     e.closed = status === 401 || status === 403;
+    /* ⚠ 403 VIEW_ONLY (CN-102, Nov 28, 2026): the relay refusing a save because
+       this sign-in is read-only (the sign-in chip's View As, or a View-only
+       account). Nothing was written and nobody is signed out: it is said in
+       plain words, the way the other MISMO pages do, never as "no access". */
+    if (status === 403 && code === 'VIEW_ONLY') {
+      e.viewOnly = true; e.readOnly = true; e.closed = false;
+    }
     e.missing = status === 404 || code === 'NOT_FOUND';
     e.conflict = status === 409 || code === 'CONFLICT';
     return e;
@@ -2410,7 +2417,20 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
      The relay emails a one-hour, one-use link to /reset-password.html, and
      answers the same whether or not the account exists, so this reveals
      nothing about who has one. */
+  /* ⚠ PREVIEWING IS READ-ONLY AT THE WIRE (CN-102, Nov 28, 2026). While Jonna
+     previews somebody's screen (Setup › View As), the page sends READS ONLY:
+     every POST and PUT is refused here, before fetch, so no save can leave the
+     browser whichever function asked for it (update, commit, writeData,
+     updateData, or one added later). The relay's own check is the sign-in
+     chip's View As, which it refuses with 403 VIEW_ONLY. */
+  var READ_ONLY = false;
+  function readOnly(on) { if (arguments.length) READ_ONLY = !!on; return READ_ONLY; }
   function send(method, path, body) {
+    if (READ_ONLY && method !== 'GET') {
+      var ro = new Error('Nothing saves while you are viewing as somebody else.');
+      ro.readOnly = true; ro.what = path;
+      return Promise.reject(ro);
+    }
     var s = session();
     if (!s) return Promise.reject(fail(401, { error: 'NO_SESSION', message: 'Sign in again.' }));
     var opts = { method: method, headers: { 'Authorization': 'Bearer ' + s.token } };
@@ -2714,7 +2734,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     base: BASE,
     boot: boot, whoami: whoami, signOut: signOut, signedIn: signedIn, session: session,
     read: read, readOr: readOr, readRaw: readRaw,
-    commit: commit, update: update,
+    commit: commit, update: update, readOnly: readOnly,
     jsonFile: jsonFile, binaryFile: binaryFile,
     limits: { filesPerCommit: 50, bodyBytes: 1000000 },
     store: { put: sput, get: sget, drop: sdrop, prefix: NS }
@@ -3918,6 +3938,12 @@ window.H = (function () {
     };
     w.commit = function (proj) {
       return VIEWAS ? refuse('commit') : R0.commit.apply(R0, arguments);
+    };
+    w.updateData = function (proj, id) {
+      return VIEWAS ? refuse(id) : R0.updateData.apply(R0, arguments);
+    };
+    w.writeData = function (proj, id) {
+      return VIEWAS ? refuse(id) : R0.writeData.apply(R0, arguments);
     };
     return w;
   })();
@@ -12353,6 +12379,10 @@ function loadCompanyCore(slug) {
      until somebody does. */
   function canViewAs() {
     if (!ME || ME.kind !== 'admin') return false;
+    /* Not while the sign-in chip's View As is on: that is already somebody
+       else's read-only screen. */
+    var rs = window.ResourcesSession;
+    if (rs && rs.viewingAs && rs.viewingAs()) return false;
     /* ⚠ Not just "routed to the admin view" — the relay's own access map has to
        say admin on every key.  The kind is worked out by elimination at sign-in;
        the access map is what the relay actually granted. */
@@ -12530,6 +12560,7 @@ function loadCompanyCore(slug) {
             email: rec ? (rec.email || '') : (F.signers.order.email || ''),
             project: keyFor(C.slug) }
     };
+    if (R0.readOnly) R0.readOnly(true);   // and nothing but reads leaves the page (CN-102)
     HRS = { files: null, mine: null, sha: null, person: null, month: null, week: null };
     HCTX = null;
     ISS_YEAR = null;
@@ -12548,6 +12579,7 @@ function loadCompanyCore(slug) {
       as: { name: person.name, title: person.title || '', email: person.email || '',
             slugs: ME.slugs, slug: ME.slug, project: ME.project }
     };
+    if (R0.readOnly) R0.readOnly(true);   // nothing but reads leaves the page (CN-102)
     HRS = { files: null, mine: null, sha: null, person: null, month: null, week: null };
     HCTX = null; ISS_YEAR = null;
     if (kind === 'president') presidentView(); else vpView();
@@ -12555,6 +12587,7 @@ function loadCompanyCore(slug) {
 
   function leaveViewAs() {
     VIEWAS = null;
+    if (R0.readOnly) R0.readOnly(false);
     HRS = { files: null, mine: null, sha: null, person: null, month: null, week: null };
     HCTX = null;
     ISS_YEAR = null;
@@ -15682,6 +15715,10 @@ function loadCompanyCore(slug) {
         'People book their own vacation in <b>When I Am Away</b> and name who is covering.',
         '<b>A week is only excused if they are away for the whole of it.</b> Partial absence still means the week is owed.',
         'Somebody who has <b>left</b> stops being emailed, but their missing weeks still show on your screens.']))
+      + blk('Seeing Someone Else\u2019s Screen (View As)', steps([
+        '<b>Setup › View As</b> opens a company person\u2019s, a contractor\u2019s, the VP\u2019s or the President\u2019s screen from their real records, for training. Press anything you like: <b>nothing is sent to be saved while you are in it</b>, and a save says so.',
+        'To see the site exactly as someone with their own account sees it, use <b>View As</b> from your initials at the top right instead. The relay itself refuses every save there.',
+        'If a save is refused because the sign-in is read-only, Contractor HQ says so and keeps you signed in; nothing on screen is lost.']))
       + blk('Filing an Executed MSA Extension', steps([
         'Open <b>Agreements</b> and find the company. Earlier agreements from Smartsheet are listed underneath, read only.',
         'Upload the <b>whole DocuSign output</b>, including the Certificate of Completion — that certificate is the evidence of execution and the part an auditor asks for.',
@@ -15710,8 +15747,18 @@ function loadCompanyCore(slug) {
        somebody else is not a failure and must never read like one.  Pressing
        the button is the point of a training session. */
     if (e && e.readOnly) {
+      /* 403 VIEW_ONLY is the relay's own refusal (CN-102): the sign-in chip's
+         View As, or a View-only account. Said plainly, the way the other MISMO
+         pages say it; nobody is signed out and nothing on screen is lost. */
+      if (e.viewOnly && !VIEWAS) {
+        var rs = window.ResourcesSession, va = rs && rs.viewingAs && rs.viewingAs();
+        toast(va ? 'Nothing saves while you are viewing as ' + (va.name || va.email) +
+                   ' \u2014 View As is read-only.'
+                 : 'Your access here is View only, so this was not saved. Nothing has changed.', 'warn');
+        return;
+      }
       toast('Nothing saves while you are viewing as ' +
-            ((VIEWAS && VIEWAS.company) || 'somebody else') + '.', 'warn');
+            ((VIEWAS && (VIEWAS.person || VIEWAS.company)) || 'somebody else') + '.', 'warn');
       return;
     }
     /* ⚠ A refused PATH is not a refused PERSON, and must never sign anybody out.

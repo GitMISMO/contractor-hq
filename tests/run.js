@@ -888,6 +888,45 @@ function tracked(dir) {
     noErrors(s.errs); await s.close();
   });
 
+  /* CN-117 (Nov 29, 2026): every MISMO tool shares the relay's 5,000 GitHub calls an hour. A forced
+     429 keeps the change on the page, says quietly it will save shortly, pauses reads, and saves it after. */
+  await check('GitHub\'s hourly limit: a save that hits it is kept and saved after, and reads pause', async () => {
+    const html = read(path.join(DIR, 'index.html'));
+    if (html.indexOf('GITHUB\'S HOURLY LIMIT') < 0) return;
+    // Nothing re-reads the relay on a timer or on focus: the only interval is the waiting line's own.
+    const code = inlineScripts(html).join('\n') + read(path.join(DIR, 'expenses-app.js'));
+    const intervals = code.match(/setInterval\(/g) || [];
+    expect(intervals.length === 1 && /waitTimer = setInterval\(showWait/.test(code), 'a timer was added: give it the CN-117 read timings and pause it while the tab is hidden');
+    expect(!/(window|document|global)\.addEventListener\(\s*['"](visibilitychange|focus)['"]/.test(code) && !/window\.onfocus|onvisibilitychange/.test(code), 're-reading on focus or when the tab shows needs the CN-117 timings');
+    const store = mkStore();
+    const s = await open(opts({ who: 'casey', store }));
+    await wait(s, 3500);
+    store.limited = 1; store.resetIn = 4000;
+    const p = s.page;
+    await nav(p, 'My Hours'); await wait(s, 500);
+    await p.click('[data-hrow]'); await wait(s, 500);
+    await p.fill('#ph-num', '3');
+    await p.click('#ph-keep'); await wait(s, 300);
+    await p.click('#h-save'); await wait(s, 1200);
+    const held = await p.evaluate(() => ({ line: (document.getElementById('relay-wait') || {}).textContent || '', lim: window.MISMO_RELAY.limited() }));
+    expect(store.limitedSaves === 1, 'the pretend relay should have refused one save, refused ' + store.limitedSaves);
+    expect(/will save shortly/.test(held.line), 'no quiet line saying it will save shortly: ' + JSON.stringify(held));
+    expect(!store.log.some(l => l.commit && l.files.some(f => /^hours\//.test(f))), 'something was saved during the pause');
+    // A read during the pause is refused here, without asking the relay.
+    const before = s.reqs.length;
+    const r = await p.evaluate(() => window.MISMO_RELAY.read('so-northwind-hours', 'orders-public/northwind.json').then(() => 'read', e => e.rateLimited ? 'paused' : 'other: ' + e.message));
+    expect(r === 'paused' && s.reqs.length === before, 'a read was sent during the pause: ' + r);
+    const leave = await p.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+    expect(leave, 'closing the tab with a save still waiting should ask first');
+    await p.waitForFunction(() => !document.getElementById('relay-wait'), null, { timeout: 12000 }).catch(() => {});
+    const saved = store.log.filter(l => l.commit && l.files.some(f => /^hours\//.test(f)));
+    expect(saved.length === 1, 'the held save was not sent after the pause (or was sent twice): ' + JSON.stringify(store.log));
+    const hrs = Object.keys(store.S).filter(k => /^so-northwind\|hours\//.test(k)).map(k => JSON.stringify(store.S[k])).join(' ');
+    expect(/"hours":3\b|"hours":"3"|:3[,}]/.test(hrs), 'the saved week does not carry the change');
+    expect(!(await p.$('#relay-wait')), 'the quiet line stayed after the save went through');
+    noErrors(s.errs); await s.close();
+  });
+
   await check('A new order goes requester › Jonna › VP › company › President, with reminders', async () => {
     const store = mkStore();
     let s = await open(opts({ who: 'admin', store }));
@@ -911,7 +950,16 @@ function tracked(dir) {
     await wait(s, 2500);
     expect(!(await s.page.$('#ok')), 'the requester could approve an order that still has [bracketed] gaps');
     await s.page.fill('#e-services', 'Plan the workshop\nRun the workshop at the summit');
+    // CN-117: GitHub's hourly limit refuses the decision once; it is kept and saved after the pause.
+    const heldReview = read(path.join(DIR, 'review.html')).indexOf('CN-117') >= 0;
+    if (heldReview) { store.limited = 1; store.resetIn = 2500; }
     await s.page.click('#no'); await wait(s, 1500);
+    if (heldReview) {
+      expect(store.limitedSaves === 1 && /will save shortly/.test(await s.page.evaluate(() => (document.getElementById('relay-wait') || {}).textContent || '')),
+        'review.html did not hold the decision quietly when GitHub\'s hourly limit was hit');
+      expect(store.S['team-hq|data/soreviews.json'].docs[rid].state === 'pending', 'the decision saved during the pause');
+      await wait(s, 4500);
+    }
     expect(store.S['team-hq|data/soreviews.json'].docs[rid].state === 'revised', 'the requester\'s changes were not sent back');
     noErrors(s.errs, 'review page'); await s.close();
 

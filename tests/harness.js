@@ -54,7 +54,7 @@ async function open(opts) {
     if (m.type() !== 'error') return;
     const t = m.text();
     // A refused relay call the page expects (no access, not found, a version clash it retries) is not an error.
-    if (/status of (401|403|404|409|423)/.test(t)) return;
+    if (/status of (401|403|404|409|423|429)/.test(t)) return;
     errs.push('console: ' + t);
   });
   await ctx.route('**/*', async route => {
@@ -150,6 +150,12 @@ function relay(route, req, url, u, store) {
   if (u.viewAs && m !== 'GET') { store.viewOnlyRefused = (store.viewOnlyRefused || 0) + 1; return json(403, { error: 'VIEW_ONLY', message: 'View only.' }); }
   // A relay just woken up that GitHub turns away for its first few reads (store.flaky = how many).
   if (m === 'GET' && store.flaky > 0) { store.flaky--; store.refused = (store.refused || 0) + 1; return json(502, { error: 'GITHUB', status: 403 }); }
+  // GitHub's hourly limit (CN-117): store.limited = how many saves (not head probes) are refused
+  // with 429 RATE_LIMITED, giving a reset time store.resetIn ms away (3 seconds unless set).
+  if (m !== 'GET' && store.limited > 0 && !/head-probe/.test(req.postData() || '')) {
+    store.limited--; store.limitedSaves = (store.limitedSaves || 0) + 1;
+    return json(429, { error: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.', resetAt: new Date(Date.now() + (store.resetIn || 3000)).toISOString() });
+  }
   const key = proj + '|' + rest;
   if (kind === 'file' && m === 'GET') {
     if (proj.endsWith('-hours') && !/^(orders-public|hours|notify)\//.test(rest)) return json(403, { error: 'PATH_NOT_READABLE' });

@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-11-29
+
+- Saves wait out GitHub's hourly limit instead of failing: if every MISMO tool together uses up GitHub's calls for the hour, a change you save is kept on the page with a quiet line saying it will save shortly, and saves on its own once GitHub allows it (usually within five minutes); reads pause for that time instead of adding to it. The staff review page does the same. Contractor HQ re-reads nothing on a timer. Help has a new When It Says It Will Save Shortly section (CN-117) [20261129a]
+
 ## 2026-11-28
 
 - View As is read-only at the source: while you preview someone's screen (Setup › View As), Contractor HQ sends nothing to be saved at all, not just refuses it on the page. A save refused because the sign-in is read-only (the View As from your initials) is said plainly and keeps you signed in, instead of showing You Do Not Have Access. Help has a new Seeing Someone Else's Screen section (CN-102) [20261128b]

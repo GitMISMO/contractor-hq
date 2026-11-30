@@ -106,6 +106,33 @@ figures, a token or a password here. The checks look for keys and tokens on ever
   or a View-only account). `fail()` marks it `viewOnly`/`readOnly` and **not** `closed`, so `failed()`
   says it plainly in a toast and nobody is signed out or shown "You Do Not Have Access".
 
+### GitHub's hourly limit (do not weaken this either)
+
+Every MISMO tool reads and saves through the relay's one GitHub account and its 5,000 calls an hour
+(CN-014; on Nov 23, 2026 it ran out and every app's saves failed until the hour reset). Since CN-117
+(Nov 29, 2026, version 20261129a):
+
+- **Nothing re-reads the relay on a timer, on focus or when the tab shows.** Every read is somebody
+  opening or changing something. A timed re-read added later must follow CN-117: busy files every 2
+  minutes or more (3 when the tab is idle), everything else every 15 minutes or more, nothing while
+  `document.hidden`, one catch-up read when the tab shows again. The checks fail on a new
+  `setInterval` or a window/document `focus`/`visibilitychange` listener until that is thought through.
+- **A rate-limit answer** (HTTP 429, error `RATE_LIMITED`, or a message containing "rate limit
+  exceeded"; `isRateLimited()` in the relay module) pauses every relay read for 5 minutes, or until
+  the reset time it gives (`resetAt`/`reset`/`retryAfter` or `Retry-After`, at most 65 minutes). A
+  read during the pause is refused **without being sent** (`e.rateLimited`; `failed()` says it
+  quietly, and it is never "no access" or a sign-out).
+- **A save that hits it is held, never lost**: `send()` holds a POST or PUT and sends it after the
+  pause; `update()` and `updateData()` hold the change and then re-read and re-apply it, so a
+  teammate's save in between still merges. A quiet line (`#relay-wait`, `.relaywait`) says it will
+  save shortly, and the browser asks before the tab closes while one is held.
+  `MISMO_RELAY.limited()` reports the pause. `review.html` does the same for its decisions
+  (`tools/make_review.py`).
+- Contractor HQ has no GitHub jobs of its own that use a MISMOGH key (its workflows run the checks
+  and publish GitHub Pages with GitHub's own token).
+- The checks force a 429 (`store.limited` in `tests/harness.js`) and test that the change is kept,
+  reads pause unsent, and the save lands once after.
+
 ## Sign-In, Lockouts and View As
 
 - `index.html` has **its own sign-in** (not the shared `session.js`): `loginAny()` tries each key in

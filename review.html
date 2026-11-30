@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="so-version" content="20261129a">
+<meta name="so-version" content="20261129b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d314c">
 <link rel="icon" type="image/png" sizes="48x48" href="https://resources.mismo.org/assets/favicon-48x48.png">
@@ -247,7 +247,9 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     if (!on) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'relay-wait'; el.className = 'relaywait'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     var m = Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000));
-    el.textContent = 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + '). Keep this page open.';
+    el.textContent = (PAUSED_UNTIL > Date.now()
+      ? 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + ').'
+      : 'Saving your decision now\u2026') + ' Keep this page open.';
   }
   var HELD = 0;
   window.addEventListener('beforeunload', function (ev) { if (HELD > 0) { ev.preventDefault(); ev.returnValue = ''; return ''; } });
@@ -268,7 +270,10 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
         HELD++; waitLine(true);
         var tick = setInterval(function () { waitLine(true); }, 30000);
         return new Promise(function (ok) { setTimeout(ok, Math.max(0, PAUSED_UNTIL - Date.now()) + 250 + Math.random() * 2000); })
-          .then(function () { clearInterval(tick); HELD--; if (!HELD) waitLine(false); return decide(id, change, tries); });
+          .then(function () { waitLine(true); return decide(id, change, tries); })
+          /* The line and the leave-page guard stay until the decision has really saved (or failed). */
+          .then(function (v) { clearInterval(tick); HELD--; if (!HELD) waitLine(false); return v; },
+                function (e2) { clearInterval(tick); HELD--; if (!HELD) waitLine(false); throw e2; });
       }
       throw e;
     });

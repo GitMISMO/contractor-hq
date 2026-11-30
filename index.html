@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261129a">
+<meta name="so-version" content="20261129b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -2459,13 +2459,14 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     return ms > 0 ? new Promise(function (done) { setTimeout(done, ms + 250 + Math.random() * 2000); }) : Promise.resolve();
   }
   /* Holds a save until the pause is over, then runs it; the quiet line shows
-     while any save is held. */
+     while any save is held AND while it is being sent (it says "Saving your
+     change now" then), so the line and the leave-page guard go only once the
+     save has really landed or failed (20261129b). */
   function hold(fn) {
     WAITING++; showWait();
-    return whenClear().then(function () {
-      WAITING--; showWait();
-      return fn();
-    });
+    function done() { WAITING--; showWait(); }
+    return whenClear().then(function () { showWait(); return fn(); })
+      .then(function (v) { done(); return v; }, function (e) { done(); throw e; });
   }
   function minutesLeft() { return Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000)); }
   var waitTimer = null;

@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261128b">
+<meta name="so-version" content="20261129a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -1300,6 +1300,11 @@ button,input,select,textarea,optgroup{font-family:inherit}
  box-shadow:0 8px 26px rgba(6,32,47,.28);transition:opacity .2s,transform .2s;max-width:88vw}
 .toast.go{opacity:1;transform:translate(-50%,0)}
 .toast.good{background:var(--good)} .toast.warn{background:var(--bad)}
+/* GitHub's hourly limit: a held save (CN-117). Quiet, out of the way. */
+.relaywait{position:fixed;left:16px;bottom:16px;z-index:290;max-width:min(420px,88vw);
+ background:var(--surface);color:var(--ink-2);border:1px solid var(--border);border-left:3px solid var(--sky,#50a4db);
+ font-size:12.5px;line-height:1.4;padding:8px 12px;border-radius:4px;box-shadow:0 4px 14px rgba(6,32,47,.12)}
+@media (max-width:640px){.relaywait{left:10px;right:10px;max-width:none;bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 
 /* ── print / save as PDF ──────────────────────────────────── */
 #printhost{display:none}
@@ -2397,6 +2402,99 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     }
     e.missing = status === 404 || code === 'NOT_FOUND';
     e.conflict = status === 409 || code === 'CONFLICT';
+    /* GitHub's hourly limit (CN-117): never "no access", never a sign-out. */
+    if (isRateLimited(status, body)) {
+      e.rateLimited = true; e.closed = false;
+      e.until = PAUSED_UNTIL;
+    }
+    return e;
+  }
+
+  /* ⚠ GITHUB'S HOURLY LIMIT (CN-014, CN-117, Nov 29, 2026). Every MISMO tool
+     reads and saves through the relay's one GitHub account, and all of them
+     share its 5,000 calls an hour; on Nov 23 it ran out and every save failed
+     until the hour reset. When the relay says the limit is reached (HTTP 429,
+     error RATE_LIMITED, or a message with "rate limit exceeded"):
+       - every relay READ pauses for five minutes, or until the reset time the
+         answer gives, and is refused here without being sent (said quietly);
+       - every SAVE is kept on the page and sent once the pause is over, never
+         taken back or lost: send() waits for a POST or PUT, and update() and
+         updateData() wait and then re-read and re-apply the same change. A
+         quiet line at the foot of the page says it will save shortly, and the
+         browser asks before the tab is closed while one is still waiting.
+     This page re-reads nothing on a timer or on focus (checked for CN-117):
+     every read is a person opening or changing something. Keep it that way;
+     a timed re-read needs the CN-117 timings (busy files 2 minutes or more,
+     3 when idle, others 15; nothing while document.hidden). */
+  var PAUSE_MS = 5 * 60 * 1000;
+  var PAUSED_UNTIL = 0, WAITING = 0;
+  function isRateLimited(status, body) {
+    var code = String((body && body.error) || ''), msg = String((body && body.message) || '');
+    return status === 429 || code === 'RATE_LIMITED' || /rate limit exceeded/i.test(msg + ' ' + code);
+  }
+  /* The reset time the answer gives, if any: resetAt / reset (a date, or
+     seconds or milliseconds since 1970), retryAfter (seconds), or the
+     Retry-After header. Never trusted beyond an hour and five minutes. */
+  function resetOf(body, retryAfter) {
+    var b = body || {}, t = 0, now = Date.now();
+    var r = b.resetAt != null ? b.resetAt : b.reset;
+    if (r != null && r !== '') {
+      if (typeof r === 'number' || /^\d+$/.test(String(r))) { r = Number(r); t = r < 1e12 ? r * 1000 : r; }
+      else t = new Date(r).getTime() || 0;
+    }
+    var ra = b.retryAfter != null ? b.retryAfter : retryAfter;
+    if (!t && ra != null && /^\d+$/.test(String(ra))) t = now + Number(ra) * 1000;
+    if (!t && ra) t = new Date(ra).getTime() || 0;
+    if (t && t > now) return Math.min(t, now + 65 * 60 * 1000);
+    return 0;
+  }
+  function pause(body, retryAfter) {
+    var until = resetOf(body, retryAfter) || (Date.now() + PAUSE_MS);
+    if (until > PAUSED_UNTIL) PAUSED_UNTIL = until;
+    showWait();
+  }
+  function paused() { return PAUSED_UNTIL > Date.now(); }
+  function whenClear() {
+    var ms = PAUSED_UNTIL - Date.now();
+    return ms > 0 ? new Promise(function (done) { setTimeout(done, ms + 250 + Math.random() * 2000); }) : Promise.resolve();
+  }
+  /* Holds a save until the pause is over, then runs it; the quiet line shows
+     while any save is held. */
+  function hold(fn) {
+    WAITING++; showWait();
+    return whenClear().then(function () {
+      WAITING--; showWait();
+      return fn();
+    });
+  }
+  function minutesLeft() { return Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000)); }
+  var waitTimer = null;
+  function showWait() {
+    var doc = global.document; if (!doc || !doc.body) return;
+    var el = doc.getElementById('relay-wait');
+    if (WAITING > 0) {
+      if (!el) {
+        el = doc.createElement('div'); el.id = 'relay-wait'; el.className = 'relaywait';
+        el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+        doc.body.appendChild(el);
+      }
+      el.textContent = (paused()
+        ? 'GitHub\u2019s hourly limit was reached. Your change is kept here and will save shortly (about ' +
+          minutesLeft() + (minutesLeft() === 1 ? ' minute' : ' minutes') + ').'
+        : 'Saving your change now\u2026') + ' Keep this page open.';
+      if (!waitTimer) waitTimer = setInterval(showWait, 30000);
+    } else {
+      if (el) el.remove();
+      if (waitTimer) { clearInterval(waitTimer); waitTimer = null; }
+    }
+  }
+  if (global.addEventListener) global.addEventListener('beforeunload', function (ev) {
+    if (WAITING > 0) { ev.preventDefault(); ev.returnValue = ''; return ''; }
+  });
+  function limitError() {
+    var e = fail(429, { error: 'RATE_LIMITED', message: 'GitHub\u2019s hourly limit was reached. Try again in about ' +
+      minutesLeft() + (minutesLeft() === 1 ? ' minute.' : ' minutes.') });
+    e.until = PAUSED_UNTIL; e.notSent = true;
     return e;
   }
 
@@ -2408,8 +2506,9 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   }
 
   function readBody(r) {
+    var ra = null; try { ra = r.headers && r.headers.get('Retry-After'); } catch (e) {}
     return r.json().catch(function () { return {}; })
-      .then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+      .then(function (j) { return { ok: r.ok, status: r.status, body: j, retryAfter: ra }; });
   }
 
   /* "Forgot your password?" — the same relay route the other MISMO tools use
@@ -2430,6 +2529,12 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
       var ro = new Error('Nothing saves while you are viewing as somebody else.');
       ro.readOnly = true; ro.what = path;
       return Promise.reject(ro);
+    }
+    /* GitHub's hourly limit (CN-117): reads wait it out unsent; a save is held
+       and sent when it is over. */
+    if (paused()) {
+      if (method === 'GET') return Promise.reject(tag(limitError(), decodeURIComponent(String(path).split('/')[1] || '')));
+      return hold(function () { return send(method, path, body); });
     }
     var s = session();
     if (!s) return Promise.reject(fail(401, { error: 'NO_SESSION', message: 'Sign in again.' }));
@@ -2455,6 +2560,12 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
         if (n > 1) return { ok: false, status: 0, body: { error: 'OFFLINE', message: String(e && e.message || e) } };
         throw e;
       }).then(function (r) {
+        if (!r.ok && isRateLimited(r.status, r.body)) {
+          pause(r.body, r.retryAfter);
+          /* A refused save wrote nothing: hold it and send it again after. */
+          if (method !== 'GET') return hold(function () { return send(method, path, body); });
+          throw tag(fail(r.status, r.body), proj);
+        }
         if (n > 1 && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504)) {
           return new Promise(function (done) { setTimeout(done, (tries - n + 1) * 700 + Math.random() * 400); })
             .then(function () { return once(n - 1); });
@@ -2578,6 +2689,9 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
       return commit(project, [jsonFile(path, next)], message);
     }).catch(function (e) {
       if (e.conflict && tries > 1) return update(project, path, change, message, fallback, tries - 1);
+      /* The read before the save met GitHub's limit: hold the change, then
+         read the newest copy and apply it there (CN-117). */
+      if (e.rateLimited && !READ_ONLY) return hold(function () { return update(project, path, change, message, fallback, tries); });
       throw e;
     });
   }
@@ -2725,6 +2839,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
       return writeData(project, id, next, cur.sha);
     }).catch(function (e) {
       if ((e.conflict || e.status === 409) && tries > 1) return updateData(project, id, change, tries - 1);
+      if (e.rateLimited && !READ_ONLY) return hold(function () { return updateData(project, id, change, tries); });
       throw e;
     });
   }
@@ -2735,6 +2850,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     boot: boot, whoami: whoami, signOut: signOut, signedIn: signedIn, session: session,
     read: read, readOr: readOr, readRaw: readRaw,
     commit: commit, update: update, readOnly: readOnly,
+    limited: function () { return { until: PAUSED_UNTIL, paused: paused(), waiting: WAITING }; },
     jsonFile: jsonFile, binaryFile: binaryFile,
     limits: { filesPerCommit: 50, bodyBytes: 1000000 },
     store: { put: sput, get: sget, drop: sdrop, prefix: NS }
@@ -15542,6 +15658,11 @@ function loadCompanyCore(slug) {
     signIn += blk('On a Phone, and Bookmarks', steps([
       'On a phone the pages you use most are along the bottom of the screen. <b>Menu</b> opens every page, Help and Sign Out.',
       'Every page has its own address, so you can bookmark it or add it to your home screen and it opens straight there: <b>My Hours</b> is resources.mismo.org/contractor-hq/#hours.']));
+    /* CN-117 (Nov 29, 2026): GitHub's hourly limit, shared by every MISMO tool */
+    signIn += blk('When It Says It Will Save Shortly', steps([
+      'Every MISMO tool saves through the same GitHub account, which allows so many saves and reads an hour. Now and then a busy hour uses them up.',
+      'If that happens while you save, <b>your change is kept on the page</b> and a quiet line at the bottom says it will save shortly. It saves on its own once GitHub allows it again, usually within five minutes. Keep the page open until the line goes.',
+      'Pages that would not open in that time say so; try again in a few minutes. Nothing has changed.']));
 
     /* ---- the people who enter time, and nothing else --------------------- */
     if (kind === 'facilitator') {
@@ -15772,6 +15893,13 @@ function loadCompanyCore(slug) {
       var p = (e.body && e.body.path) || 'that folder';
       toast('This page is not allowed to save to ' + p +
             ' — nothing was lost. The relay’s project settings need that path.', 'warn');
+      return;
+    }
+    /* GitHub's hourly limit (CN-117): nothing is wrong with them or their
+       work. Saves are held by the relay module and go through on their own. */
+    if (e && e.rateLimited) {
+      toast('GitHub\u2019s hourly limit was reached, so this could not load just now. ' +
+            'Try again in a few minutes; nothing has changed.');
       return;
     }
     if (e && e.closed) { closed(e); return; }

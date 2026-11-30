@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="so-version" content="20261128b">
+<meta name="so-version" content="20261129a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d314c">
 <link rel="icon" type="image/png" sizes="48x48" href="https://resources.mismo.org/assets/favicon-48x48.png">
@@ -129,6 +129,8 @@ textarea:focus,input:focus{outline:2px solid var(--sky);outline-offset:1px}
 :root[data-theme="dark"] .btn.ghost{background:var(--surface-2);color:var(--ink);border-color:var(--border-strong)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn{background:var(--sky);color:var(--navy-deep);border-color:var(--sky)}
 :root:not([data-theme="light"]) .btn.ghost{background:var(--surface-2);color:var(--ink);border-color:var(--border-strong)}}
+.relaywait{position:fixed;left:16px;bottom:16px;z-index:290;max-width:min(420px,88vw);background:var(--surface,#fff);color:var(--ink-2,#333);
+ border:1px solid var(--border,#ccd);border-left:3px solid var(--sky,#74bfeb);font-size:12.5px;line-height:1.4;padding:8px 12px;border-radius:4px;box-shadow:0 4px 14px rgba(6,32,47,.12)}
 </style>
 </head>
 <body>
@@ -208,13 +210,47 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     var A = a.split('@'), B = b.split('@'), ours = /^(mba\.org|mismo\.org)$/;
     return A[0] === B[0] && ours.test(A[1] || '') && ours.test(B[1] || '');
   }
+  /* GitHub's hourly limit (CN-117, Nov 29, 2026): every MISMO tool shares the
+     relay's 5,000 GitHub calls an hour. A rate-limit answer (429, RATE_LIMITED,
+     or "rate limit exceeded") pauses reads for five minutes or until the reset
+     time it gives; a decision is kept on the page and saved after, never lost.
+     This page re-reads nothing on a timer or on focus. */
+  var PAUSED_UNTIL = 0;
+  function limited(status, b) {
+    var code = String((b && b.error) || ''), msg = String((b && b.message) || '');
+    return status === 429 || code === 'RATE_LIMITED' || /rate limit exceeded/i.test(msg + ' ' + code);
+  }
+  function pauseFor(b, ra) {
+    var now = Date.now(), t = 0, r = b && (b.resetAt != null ? b.resetAt : b.reset);
+    if (r != null && r !== '') { if (/^\d+$/.test(String(r))) { r = Number(r); t = r < 1e12 ? r * 1000 : r; } else t = new Date(r).getTime() || 0; }
+    var a = b && b.retryAfter != null ? b.retryAfter : ra;
+    if (!t && a != null && /^\d+$/.test(String(a))) t = now + Number(a) * 1000;
+    t = t > now ? Math.min(t, now + 65 * 60000) : now + 5 * 60000;
+    if (t > PAUSED_UNTIL) PAUSED_UNTIL = t;
+  }
   function call(method, body) {
+    if (PAUSED_UNTIL > Date.now()) {
+      var p = new Error('GitHub\u2019s hourly limit was reached. Try again in a few minutes'); p.status = 429; p.rateLimited = true;
+      return Promise.reject(p);
+    }
     var tok = window.ResourcesSession && ResourcesSession.token();
     var h = { 'Authorization': 'Bearer ' + tok }; if (body) h['Content-Type'] = 'application/json';
     return fetch(RELAY + '/team-hq/data/soreviews', { method: method, cache: 'no-store', headers: h, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) {
-        if (r.ok) return b; var e = new Error((b && b.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; }); });
+        if (r.ok) return b;
+        var e = new Error((b && b.message) || ('HTTP ' + r.status)); e.status = r.status;
+        if (limited(r.status, b)) { var ra = null; try { ra = r.headers.get('Retry-After'); } catch (x) {} pauseFor(b, ra); e.rateLimited = true; }
+        throw e; }); });
   }
+  function waitLine(on) {
+    var el = document.getElementById('relay-wait');
+    if (!on) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'relay-wait'; el.className = 'relaywait'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    var m = Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000));
+    el.textContent = 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + '). Keep this page open.';
+  }
+  var HELD = 0;
+  window.addEventListener('beforeunload', function (ev) { if (HELD > 0) { ev.preventDefault(); ev.returnValue = ''; return ''; } });
   function load() {
     return call('GET').then(function (b) { DOCS = (b && b.data && b.data.docs) || {}; SHA = (b && b.sha) || null; });
   }
@@ -228,6 +264,12 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
       return call('PUT', { content: { docs: DOCS }, sha: SHA || undefined });
     }).catch(function (e) {
       if (e.status === 409 && tries > 1) return decide(id, change, tries - 1);
+      if (e.rateLimited) {
+        HELD++; waitLine(true);
+        var tick = setInterval(function () { waitLine(true); }, 30000);
+        return new Promise(function (ok) { setTimeout(ok, Math.max(0, PAUSED_UNTIL - Date.now()) + 250 + Math.random() * 2000); })
+          .then(function () { clearInterval(tick); HELD--; if (!HELD) waitLine(false); return decide(id, change, tries); });
+      }
       throw e;
     });
   }

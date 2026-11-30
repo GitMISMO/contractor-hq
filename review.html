@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="so-version" content="20261129b">
+<meta name="so-version" content="20261130a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d314c">
 <link rel="icon" type="image/png" sizes="48x48" href="https://resources.mismo.org/assets/favicon-48x48.png">
@@ -230,7 +230,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   }
   function call(method, body) {
     if (PAUSED_UNTIL > Date.now()) {
-      var p = new Error('GitHub\u2019s hourly limit was reached. Try again in a few minutes'); p.status = 429; p.rateLimited = true;
+      var p = new Error('This could not load just now. Try again in a few minutes'); p.status = 429; p.rateLimited = true;
       return Promise.reject(p);
     }
     var tok = window.ResourcesSession && ResourcesSession.token();
@@ -248,7 +248,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     if (!el) { el = document.createElement('div'); el.id = 'relay-wait'; el.className = 'relaywait'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     var m = Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000));
     el.textContent = (PAUSED_UNTIL > Date.now()
-      ? 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + ').'
+      ? 'Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + ').'
       : 'Saving your decision now\u2026') + ' Keep this page open.';
   }
   var HELD = 0;

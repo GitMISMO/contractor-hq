@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261129b">
+<meta name="so-version" content="20261130a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -2448,9 +2448,27 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     if (t && t > now) return Math.min(t, now + 65 * 60 * 1000);
     return 0;
   }
+  /* System Health (CN-120, Nov 30, 2026): problems in the background are never
+     a pop-up or a banner to the person working. They are written here and shown
+     only to Jonna, on the System Health line in Setup. Each has what is wrong,
+     since when, and what fixes it. */
+  var HEALTH = {}, HEALTH_SEEN = [];
+  function health(level, id, what, fix) {
+    var now = new Date().toISOString(), h = HEALTH[id];
+    if (!h) h = HEALTH[id] = { id: id, since: now };
+    h.level = level === 'Problem' ? 'Problem' : 'Warning'; h.what = what; h.fix = fix || ''; h.last = now;
+    HEALTH_SEEN.forEach(function (fn) { try { fn(); } catch (e) {} });
+  }
+  function healthList() {
+    return Object.keys(HEALTH).map(function (k) { return HEALTH[k]; })
+      .sort(function (a, b) { return (a.level === b.level ? 0 : a.level === 'Problem' ? -1 : 1) || (a.since < b.since ? -1 : 1); });
+  }
   function pause(body, retryAfter) {
     var until = resetOf(body, retryAfter) || (Date.now() + PAUSE_MS);
     if (until > PAUSED_UNTIL) PAUSED_UNTIL = until;
+    health('Warning', 'relay-limit', 'GitHub\u2019s hourly limit on the relay was reached, so reads and saves here paused until ' +
+      new Date(PAUSED_UNTIL).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '. Saves were held, not lost.',
+      'Nothing to do: it clears on its own. If it keeps happening, some tool is reading too often (CN-014, CN-117).');
     showWait();
   }
   function paused() { return PAUSED_UNTIL > Date.now(); }
@@ -2480,7 +2498,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
         doc.body.appendChild(el);
       }
       el.textContent = (paused()
-        ? 'GitHub\u2019s hourly limit was reached. Your change is kept here and will save shortly (about ' +
+        ? 'Your change is kept here and will save shortly (about ' +
           minutesLeft() + (minutesLeft() === 1 ? ' minute' : ' minutes') + ').'
         : 'Saving your change now\u2026') + ' Keep this page open.';
       if (!waitTimer) waitTimer = setInterval(showWait, 30000);
@@ -2493,7 +2511,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     if (WAITING > 0) { ev.preventDefault(); ev.returnValue = ''; return ''; }
   });
   function limitError() {
-    var e = fail(429, { error: 'RATE_LIMITED', message: 'GitHub\u2019s hourly limit was reached. Try again in about ' +
+    var e = fail(429, { error: 'RATE_LIMITED', message: 'This could not load just now. Try again in about ' +
       minutesLeft() + (minutesLeft() === 1 ? ' minute.' : ' minutes.') });
     e.until = PAUSED_UNTIL; e.notSent = true;
     return e;
@@ -2852,6 +2870,8 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     read: read, readOr: readOr, readRaw: readRaw,
     commit: commit, update: update, readOnly: readOnly,
     limited: function () { return { until: PAUSED_UNTIL, paused: paused(), waiting: WAITING }; },
+    health: health, healthList: healthList,
+    onHealth: function (fn) { HEALTH_SEEN.push(fn); },
     jsonFile: jsonFile, binaryFile: binaryFile,
     limits: { filesPerCommit: 50, bodyBytes: 1000000 },
     store: { put: sput, get: sget, drop: sdrop, prefix: NS }
@@ -4299,7 +4319,7 @@ window.H = (function () {
     { label: 'Service Orders', names: ['Hours Remaining', 'My Service Orders', 'New Service Order',
         'Service Orders', 'My Agreements', 'Agreements',
         'Already Approved', 'Already Decided'] },
-    { label: 'Setup', names: ['Company Details', 'View As'] }
+    { label: 'Setup', names: ['Company Details', 'View As', 'System Health'] }
   ];
   function railGroupOf(name) {
     for (var i = 0; i < RAIL_GROUPS.length; i++) {
@@ -5447,6 +5467,12 @@ function withReviews(C) {
     return C;
   }).catch(function (e) {
     if (window.console && console.warn) console.warn('reviews', e);
+    if (!(e && (e.status === 404 || e.missing || e.rateLimited)) && window.MISMO_RELAY && MISMO_RELAY.health) {
+      MISMO_RELAY.health('Problem', 'reviews-' + C.slug, 'The Certification Management System\u2019s finished reviews for ' +
+        ((C.F && C.F.company) || C.slug) + ' (engagements/' + C.slug + '.json, key ' + key + ') could not be read' +
+        (e && e.status ? ' (HTTP ' + e.status + ')' : '') + '. Per-review invoices cannot record their certifications until it can.',
+        'Check the file is there in the assessor repository and the sign-in has the as- key; the CMS builds it (build-engagements.js).');
+    }
     C.reviewsError = (e && (e.status === 404 || e.missing))
       ? 'No finished reviews have been published for this company yet.'
       : 'They could not be read just now. Nothing has been lost — reload, and tell Jonna ' +
@@ -12784,6 +12810,58 @@ function loadCompanyCore(slug) {
     });
   }
 
+  /* ---- System Health (CN-120, Nov 30, 2026) ------------------------------
+     Problems in the background (the email flow late or off, another system's
+     file that could not be read, GitHub's hourly limit, a refused path) are
+     never a toast or a banner on the screens people work in. They are recorded
+     with MISMO_RELAY.health() and shown here only to Jonna, as one quiet line
+     in Setup, with what is wrong, since when, and what fixes it. No count in
+     the left menu. Messages about a person's own action stay, calmly worded. */
+  function healthIsMine() {
+    if (VIEWAS || !ME || ME.kind !== 'admin') return false;
+    var rs = window.ResourcesSession;
+    if (rs && rs.viewingAs && rs.viewingAs()) return false;
+    var a = String(ME.email || '').toLowerCase().trim().split('@');
+    return a[0] === 'jcritchley' && /^(mismo\.org|mba\.org)$/.test(a[1] || '');
+  }
+  function healthBody() {
+    var hs = (R.healthList && R.healthList()) || [];
+    if (!hs.length) return '<p class="fineprint">No problems seen since this page opened: saving, the email ' +
+      'queue and the files read from other systems are all answering.</p>';
+    var when = function (iso) { var d = new Date(iso); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
+      ' ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+    return '<p class="fineprint">' + hs.map(function (h) {
+      return '<b>' + esc(h.level) + ':</b> ' + esc(h.what) + ' <span>Since ' + esc(when(h.since)) +
+        '.</span> ' + (h.fix ? '<i>Fix:</i> ' + esc(h.fix) : '');
+    }).join('<br>') + '</p>';
+  }
+  if (R.onHealth) R.onHealth(function () {
+    var el = document.getElementById('sys-health'); if (el) el.innerHTML = healthBody();
+  });
+  /* The email flow runs every hour. An email that has been due for more than
+     three hours and is still unsent means the flow stopped (off, failing, or its
+     key gone) — something only this page can see, so it goes on System Health. */
+  function flowHealth(outbox) {
+    if (!R.health) return;
+    var now = Date.now(), late = {};
+    (outbox || []).forEach(function (n) {
+      if (n.cancelled || n.sent === true) return;
+      var due = Date.parse((n.sent === 'scheduled' && n.notBefore) || n.raisedOn || '');
+      if (!due || now - due < 3 * 3600000) return;
+      var co = n.company || 'a company';
+      if (!late[co] || due < late[co].due) late[co] = { due: due, n: 0 };
+      late[co].n++;
+    });
+    Object.keys(late).forEach(function (co) {
+      var x = late[co];
+      R.health('Problem', 'flow-' + co, x.n + (x.n === 1 ? ' email' : ' emails') + ' for ' + co + ' due since ' +
+        new Date(x.due).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) +
+        ' ' + (x.n === 1 ? 'has' : 'have') + ' not gone out: the Power Automate flow MISMO Service Orders - Send Notifications has not sent ' +
+        (x.n === 1 ? 'it' : 'them') + ' (it runs hourly).',
+        'Open the flow in Power Automate (Jonna\u2019s account): turn it on, or fix the failing step; check the key file in OneDrive (MISMO Flow Keys) is current.');
+    });
+  }
+
   /* what the nudge outbox is holding, and whether anything has gone out */
   function outboxLine(outbox) {
     var now = Date.now();
@@ -13880,6 +13958,7 @@ function loadCompanyCore(slug) {
     ]).then(function (both) {
       var list = both[0];
       var outbox = [].concat.apply([], both[1]);
+      flowHealth(outbox);
       var tally = { draft: 0, vp: 0, vphold: 0, sent: 0, question: 0, acknowledged: 0, changed: 0,
         preshold: 0, executed: 0, review: 0, reviewback: 0 };
       list.forEach(function (C) {
@@ -14446,6 +14525,7 @@ function loadCompanyCore(slug) {
           'modifications from before FY 2027, brought over from Smartsheet. Read only.</p>' +
           '<div class="past-ag"><p class="fineprint">Loading\u2026</p></div>') +
         (canViewAs() ? sect('View As', null, viewAsSection(list)) : '') +
+        (healthIsMine() ? sect('System Health', null, '<div id="sys-health">' + healthBody() + '</div>') : '') +
         sect('Help', null, helpFor('admin', list[0] && list[0].F)));
       if (by) wireApprove(list, by, adminView);
       /* Service Orders filters, then the past years dropped in underneath once
@@ -15661,8 +15741,8 @@ function loadCompanyCore(slug) {
       'Every page has its own address, so you can bookmark it or add it to your home screen and it opens straight there: <b>My Hours</b> is resources.mismo.org/contractor-hq/#hours.']));
     /* CN-117 (Nov 29, 2026): GitHub's hourly limit, shared by every MISMO tool */
     signIn += blk('When It Says It Will Save Shortly', steps([
-      'Every MISMO tool saves through the same GitHub account, which allows so many saves and reads an hour. Now and then a busy hour uses them up.',
-      'If that happens while you save, <b>your change is kept on the page</b> and a quiet line at the bottom says it will save shortly. It saves on its own once GitHub allows it again, usually within five minutes. Keep the page open until the line goes.',
+      'Now and then a busy hour means saves have to wait a few minutes.',
+      'If that happens while you save, <b>your change is kept on the page</b> and a quiet line at the bottom says it will save shortly. It saves on its own, usually within five minutes. Keep the page open until the line goes.',
       'Pages that would not open in that time say so; try again in a few minutes. Nothing has changed.']));
 
     /* ---- the people who enter time, and nothing else --------------------- */
@@ -15841,6 +15921,10 @@ function loadCompanyCore(slug) {
         '<b>Setup › View As</b> opens a company person\u2019s, a contractor\u2019s, the VP\u2019s or the President\u2019s screen from their real records, for training. Press anything you like: <b>nothing is sent to be saved while you are in it</b>, and a save says so.',
         'To see the site exactly as someone with their own account sees it, use <b>View As</b> from your initials at the top right instead. The relay itself refuses every save there.',
         'If a save is refused because the sign-in is read-only, Contractor HQ says so and keeps you signed in; nothing on screen is lost.']))
+      + blk('System Health (Only You See It)', steps([
+        '<b>Setup › System Health</b> is one quiet line, shown only to you. Problems in the background are listed there instead of popping up on anybody\u2019s screen (CN-120).',
+        'Each line says whether it is a <b>Problem</b> or a <b>Warning</b>, what is wrong, since when, and what fixes it: the email flow not sending emails that have been due for over three hours, the Certification Management System\u2019s reviews file not reading, GitHub\u2019s hourly limit, or the relay refusing a folder.',
+        'It covers what this page has seen since you opened it. Failed GitHub jobs and Power Automate runs are also emailed to you by the Failure Watcher.']))
       + blk('Filing an Executed MSA Extension', steps([
         'Open <b>Agreements</b> and find the company. Earlier agreements from Smartsheet are listed underneath, read only.',
         'Upload the <b>whole DocuSign output</b>, including the Certificate of Completion — that certificate is the evidence of execution and the part an auditor asks for.',
@@ -15892,15 +15976,15 @@ function loadCompanyCore(slug) {
     if (e && e.status === 403 &&
         (e.code === 'PATH_NOT_WRITABLE' || e.code === 'PATH_NOT_READABLE')) {
       var p = (e.body && e.body.path) || 'that folder';
-      toast('This page is not allowed to save to ' + p +
-            ' — nothing was lost. The relay’s project settings need that path.', 'warn');
+      R.health('Problem', 'path-' + p, 'The relay refused ' + (e.code === 'PATH_NOT_READABLE' ? 'to read ' : 'a save to ') + p +
+        ' (' + e.code + ').', 'Add that path to the project in the relay\u2019s projects.json (Perry).');
+      toast('This could not be saved just now. Nothing was lost, and Jonna can see what needs changing.');
       return;
     }
     /* GitHub's hourly limit (CN-117): nothing is wrong with them or their
        work. Saves are held by the relay module and go through on their own. */
     if (e && e.rateLimited) {
-      toast('GitHub\u2019s hourly limit was reached, so this could not load just now. ' +
-            'Try again in a few minutes; nothing has changed.');
+      toast('This could not load just now. Try again in a few minutes; nothing has changed.');
       return;
     }
     if (e && e.closed) { closed(e); return; }

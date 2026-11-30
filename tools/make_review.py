@@ -191,7 +191,7 @@ __LOGO__
   }
   function call(method, body) {
     if (PAUSED_UNTIL > Date.now()) {
-      var p = new Error('GitHub\u2019s hourly limit was reached. Try again in a few minutes'); p.status = 429; p.rateLimited = true;
+      var p = new Error('This could not load just now. Try again in a few minutes'); p.status = 429; p.rateLimited = true;
       return Promise.reject(p);
     }
     var tok = window.ResourcesSession && ResourcesSession.token();
@@ -209,7 +209,7 @@ __LOGO__
     if (!el) { el = document.createElement('div'); el.id = 'relay-wait'; el.className = 'relaywait'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     var m = Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000));
     el.textContent = (PAUSED_UNTIL > Date.now()
-      ? 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + ').'
+      ? 'Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + ').'
       : 'Saving your decision now\u2026') + ' Keep this page open.';
   }
   var HELD = 0;

@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-11-30
+
+- Background problems now show on System Health instead of pop-ups. Nobody's screen names GitHub's hourly limit or the relay's settings any more: a save that has to wait says calmly it will save shortly, a page that could not load says to try again in a few minutes, and a refused folder says nothing was lost. The cause, and anything only Contractor HQ can see (the email flow not sending emails due for over three hours, the Certification Management System's reviews file not reading), goes on a quiet System Health line in Setup that only Jonna sees, with what is wrong, since when and what fixes it. Same calm wording on the staff review page (CN-120) [20261130a]
+
 ## 2026-11-29
 
 - The "will save shortly" line now stays (saying "Saving your change now") until a held save has really gone through, instead of going a moment before it is sent; the page still asks before closing until then. Same on the staff review page (CN-117) [20261129b]

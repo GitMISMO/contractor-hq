@@ -125,7 +125,7 @@ Every MISMO tool reads and saves through the relay's one GitHub account and its 
 - **A save that hits it is held, never lost**: `send()` holds a POST or PUT and sends it after the
   pause; `update()` and `updateData()` hold the change and then re-read and re-apply it, so a
   teammate's save in between still merges. A quiet line (`#relay-wait`, `.relaywait`) says it will
-  save shortly, and the browser asks before the tab closes while one is held. The line and that
+  save shortly (without naming GitHub, CN-120; the pause itself is a Warning on System Health), and the browser asks before the tab closes while one is held. The line and that
   guard stay (saying "Saving your change now") until the held save has **landed or failed**, not
   just until the pause ends (20261129b; before that the line went a moment before the save was
   sent, and the check was flaky).
@@ -136,6 +136,32 @@ Every MISMO tool reads and saves through the relay's one GitHub account and its 
 - The checks force a 429 (`store.limited` in `tests/harness.js`) and test that the change is kept,
   reads pause unsent, and the save lands once after.
 
+## System Health, Not Pop-Ups (CN-120)
+
+Since Nov 30, 2026 (version 20261130a), **nothing on a working screen reports a problem in the
+background**: no toast, banner or note names a flow, a GitHub job, a feed, the relay or GitHub's
+hourly limit. Jonna hears about failed GitHub jobs and Power Automate runs from the Failure Watcher;
+everything else goes on **System Health**.
+
+- Contractor HQ has no System Health page yet, so it is **one quiet line in Setup** (`sect('System
+  Health')` in `adminView()`, under Setup in `RAIL_GROUPS`, no count), shown only when the signed-in
+  email is Jonna's (`healthIsMine()`: not another admin, not during either View As).
+- Record a problem with `MISMO_RELAY.health(level, id, what, fix)` (`'Problem'` or `'Warning'`; the
+  same `id` updates one line and keeps its first `since`). `healthList()` reads them, `onHealth()`
+  repaints `#sys-health`. It covers what this browser has seen since the page opened.
+- What goes there now: GitHub's hourly limit (Warning, from `pause()`); the relay refusing a path
+  (`PATH_NOT_WRITABLE`/`PATH_NOT_READABLE`, Problem, from `failed()`); the CMS's
+  `engagements/<slug>.json` not reading (Problem, other than 404, no access or the pause); and
+  **the email flow**: an unsent notice due more than three hours ago means the hourly flow has stopped
+  without failing (`flowHealth()` on the admin view's outbox), a Problem only this page can see.
+- **Messages about a person's own action stay**, calmly, without naming systems: "Your change is kept
+  here and will save shortly", "This could not load just now. Try again in a few minutes", "This could
+  not be saved just now. Nothing was lost". `review.html` (from `tools/make_review.py`) words its
+  held decision the same way.
+- The check *Background problems go on System Health, not in pop-ups* fails on a toast or banner that
+  names GitHub, the relay, a flow, a feed or a job.
+
+## Sign-In, Lockouts and View As
 ## Sign-In, Lockouts and View As
 
 - `index.html` has **its own sign-in** (not the shared `session.js`): `loginAny()` tries each key in

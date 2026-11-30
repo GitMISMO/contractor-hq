@@ -932,6 +932,37 @@ function tracked(dir) {
     noErrors(s.errs); await s.close();
   });
 
+  /* CN-120 (Nov 30, 2026): problems in the background never pop up on anybody's screen. They go on
+     System Health (one quiet line in Setup, Jonna only, no count in the menu). */
+  await check('Background problems go on System Health, not in pop-ups', async () => {
+    const html = read(path.join(DIR, 'index.html'));
+    if (html.indexOf('CN-120') < 0) return;
+    // No message on a working screen names GitHub's limit, the relay's settings or the email flow.
+    const code = inlineScripts(html).join('\n') + read(path.join(DIR, 'expenses-app.js')) + read(path.join(DIR, 'review.html'));
+    const shown = (code.match(/(toast|banner)\([^;]*/g) || []).concat(code.match(/textContent = \([^;]*/g) || []);
+    const named = shown.filter(t => /GitHub|relay|Power Automate|flow|feed|job/i.test(t.replace(/\/\*[\s\S]*?\*\//g, '')));
+    expect(!named.length, 'a pop-up names a background system: ' + named.join(' | ').slice(0, 400));
+    expect(!/GitHub\\u2019s hourly limit was reached/.test(code), 'the will-save-shortly line or a load message still names GitHub');
+    // The email flow late: due over three hours and still unsent is a Problem on System Health, not a toast.
+    const store = mkStore();
+    store.S['so-northwind|notify/northwind.json'] = { notices: [{ kind: 'order-sent-to-company', company: 'Northwind Facilitation',
+      title: 'Sample', to: 'pat@northwind.test', raisedOn: new Date(Date.now() - 5 * 3600000).toISOString(), sent: false, sentOn: null }] };
+    const s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500);
+    const out = await s.page.evaluate(() => ({
+      list: (window.MISMO_RELAY.healthList ? window.MISMO_RELAY.healthList() : []),
+      toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent),
+      section: [...document.querySelectorAll('[data-name]')].some(e => e.getAttribute('data-name') === 'System Health'),
+      railCount: [...document.querySelectorAll('[data-hq]')].filter(b => /System Health/.test(b.textContent) && /\d/.test(b.textContent)).length
+    }));
+    expect(out.list.some(h => h.level === 'Problem' && /Send Notifications/.test(h.what) && h.since && h.fix), 'the late email flow is not a Problem on System Health: ' + JSON.stringify(out.list));
+    expect(!out.toasts.length, 'a pop-up showed on opening: ' + JSON.stringify(out.toasts));
+    // Only Jonna sees System Health: another admin (Alex, in the sample data) does not.
+    expect(!out.section, 'System Health showed for an admin who is not Jonna');
+    expect(!out.railCount, 'System Health has a count in the left menu');
+    noErrors(s.errs); await s.close();
+  });
+
   await check('A new order goes requester › Jonna › VP › company › President, with reminders', async () => {
     const store = mkStore();
     let s = await open(opts({ who: 'admin', store }));

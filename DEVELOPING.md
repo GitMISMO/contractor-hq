@@ -125,7 +125,10 @@ Every MISMO tool reads and saves through the relay's one GitHub account and its 
 - **A save that hits it is held, never lost**: `send()` holds a POST or PUT and sends it after the
   pause; `update()` and `updateData()` hold the change and then re-read and re-apply it, so a
   teammate's save in between still merges. A quiet line (`#relay-wait`, `.relaywait`) says it will
-  save shortly, and the browser asks before the tab closes while one is held.
+  save shortly, and the browser asks before the tab closes while one is held. The line and that
+  guard stay (saying "Saving your change now") until the held save has **landed or failed**, not
+  just until the pause ends (20261129b; before that the line went a moment before the save was
+  sent, and the check was flaky).
   `MISMO_RELAY.limited()` reports the pause. `review.html` does the same for its decisions
   (`tools/make_review.py`).
 - Contractor HQ has no GitHub jobs of its own that use a MISMOGH key (its workflows run the checks

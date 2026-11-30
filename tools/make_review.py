@@ -208,7 +208,9 @@ __LOGO__
     if (!on) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'relay-wait'; el.className = 'relaywait'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     var m = Math.max(1, Math.ceil((PAUSED_UNTIL - Date.now()) / 60000));
-    el.textContent = 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + '). Keep this page open.';
+    el.textContent = (PAUSED_UNTIL > Date.now()
+      ? 'GitHub\u2019s hourly limit was reached. Your decision is kept here and will save shortly (about ' + m + (m === 1 ? ' minute' : ' minutes') + ').'
+      : 'Saving your decision now\u2026') + ' Keep this page open.';
   }
   var HELD = 0;
   window.addEventListener('beforeunload', function (ev) { if (HELD > 0) { ev.preventDefault(); ev.returnValue = ''; return ''; } });
@@ -229,7 +231,10 @@ __LOGO__
         HELD++; waitLine(true);
         var tick = setInterval(function () { waitLine(true); }, 30000);
         return new Promise(function (ok) { setTimeout(ok, Math.max(0, PAUSED_UNTIL - Date.now()) + 250 + Math.random() * 2000); })
-          .then(function () { clearInterval(tick); HELD--; if (!HELD) waitLine(false); return decide(id, change, tries); });
+          .then(function () { waitLine(true); return decide(id, change, tries); })
+          /* The line and the leave-page guard stay until the decision has really saved (or failed). */
+          .then(function (v) { clearInterval(tick); HELD--; if (!HELD) waitLine(false); return v; },
+                function (e2) { clearInterval(tick); HELD--; if (!HELD) waitLine(false); throw e2; });
       }
       throw e;
     });

@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-11-29
 
+- The "will save shortly" line now stays (saying "Saving your change now") until a held save has really gone through, instead of going a moment before it is sent; the page still asks before closing until then. Same on the staff review page (CN-117) [20261129b]
 - Saves wait out GitHub's hourly limit instead of failing: if every MISMO tool together uses up GitHub's calls for the hour, a change you save is kept on the page with a quiet line saying it will save shortly, and saves on its own once GitHub allows it (usually within five minutes); reads pause for that time instead of adding to it. The staff review page does the same. Contractor HQ re-reads nothing on a timer. Help has a new When It Says It Will Save Shortly section (CN-117) [20261129a]
 
 ## 2026-11-28

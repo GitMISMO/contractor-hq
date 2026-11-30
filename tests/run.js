@@ -919,6 +919,11 @@ function tracked(dir) {
     const leave = await p.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
     expect(leave, 'closing the tab with a save still waiting should ask first');
     await p.waitForFunction(() => !document.getElementById('relay-wait'), null, { timeout: 12000 }).catch(() => {});
+    // The line goes the moment the pause ends, just before the held save is sent: give the save a
+    // moment to reach the pretend relay (on a slow runner it can land after the line is gone).
+    const heldSaved = () => store.log.some(l => l.commit && l.files.some(f => /^hours\//.test(f)));
+    for (let t = 0; t < 50 && !heldSaved(); t++) await wait(s, 100);
+    await wait(s, 500);
     const saved = store.log.filter(l => l.commit && l.files.some(f => /^hours\//.test(f)));
     expect(saved.length === 1, 'the held save was not sent after the pause (or was sent twice): ' + JSON.stringify(store.log));
     const hrs = Object.keys(store.S).filter(k => /^so-northwind\|hours\//.test(k)).map(k => JSON.stringify(store.S[k])).join(' ');

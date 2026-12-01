@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261201a">
+<meta name="so-version" content="20261201b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -1898,6 +1898,8 @@ td .notefmt.fineprint{margin-top:6px}
 @media print{ .pagebreak{break-before:page;page-break-before:always} }
 
 .sg-fee{display:none}
+tr[data-rv-row]{cursor:pointer}
+tr[data-rv-row]:hover td{background:var(--surface-2,rgba(116,191,235,.08))}
 /* contractor tables on a phone (audit, 28 Nov 2026): nothing off the right-hand edge */
 @media(max-width:560px){
   .signtbl .sg-feecol{display:none}
@@ -5274,8 +5276,9 @@ window.H = (function () {
     var out = [];
     if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length && exp.reviewsOnly) {
     out.push({ stop: true, key: 'nothing',
-      say: 'No certification reviews are ticked yet. Tick each review you are billing in the ' +
-        'list above \u2014 finished or still in progress \u2014 and the invoice can go.' });
+      say: 'No certification reviews are ticked yet. <b>Tick the box in the Bill column</b> beside each ' +
+        'review you are billing in the <a href="#" data-go-rv>list above</a> \u2014 finished or still in ' +
+        'progress \u2014 and the invoice can go.' });
   } else if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length) {
       out.push({ stop: true, key: 'nothing',
         say: 'No time has been submitted for ' + esc(H.periodLabel(period)) + ' yet, so there is ' +
@@ -5536,7 +5539,7 @@ function reviewsBlock(C, open, exp) {
     '<th>Review</th><th class="hide-narrow">Where It Is</th><th class="n">Fee</th></tr></thead><tbody>' +
     all.map(function (r) {
       var ticked = r.inProgress ? !!on[r.key] : !off[r.key];
-      return '<tr' + (r.inProgress ? ' class="rv-prog"' : '') + '><td><input type="checkbox" ' +
+      return '<tr data-rv-row' + (r.inProgress ? ' class="rv-prog"' : '') + '><td><input type="checkbox" ' +
         (r.inProgress ? 'data-inv-rv-on' : 'data-inv-rv') + '="' + esc(r.key) + '"' +
         (ticked ? ' checked' : '') + ' aria-label="Bill this review"></td>' +
         '<td>' + esc(r.org) + '</td>' +
@@ -9079,10 +9082,34 @@ function loadCompanyCore(slug) {
    * ======================================================================= */
   var INV = { up: null, period: null, list: [] };
 
+  /* ⚠ THE TICKS ARE KEPT (Falcon, 1 Dec 2026: Maria ticked her reviews and still could
+     not invoice). Every tick redrew the whole screen from the network and jumped to the
+     top, and anything that reloaded the page — signing in on another tab, the session
+     refreshing — threw the ticks away. They are now kept in this tab for this company
+     and month until the invoice goes, and a tick keeps your place on the page. */
+  function rvTickKey(C, period) { return 'so.inv.rv.' + (C && C.slug) + '.' + period; }
+  function rvTicksLoad(C, period) {
+    if (INV.rvFor === rvTickKey(C, period)) return;
+    INV.rvFor = rvTickKey(C, period);
+    INV.reviewsOff = null; INV.reviewsOn = null;
+    try {
+      var j = JSON.parse(sessionStorage.getItem(INV.rvFor) || 'null');
+      if (j) { INV.reviewsOff = j.off || null; INV.reviewsOn = j.on || null; }
+    } catch (e) {}
+  }
+  function rvTicksSave() {
+    if (!INV.rvFor) return;
+    try { sessionStorage.setItem(INV.rvFor, JSON.stringify({ off: INV.reviewsOff || {}, on: INV.reviewsOn || {} })); } catch (e) {}
+  }
+  function rvTicksDrop() {
+    try { if (INV.rvFor) sessionStorage.removeItem(INV.rvFor); } catch (e) {}
+    INV.rvFor = null;
+  }
   function invoicesSection(C, files, invoices, period) {
     var F = C.F;
     INV.list = invoices || [];
     INV.period = period;
+    if (period) rvTicksLoad(C, period);
   var rvWaiting = reviewsOpen(C, invoices);
 
     if (!period) {
@@ -9455,13 +9482,24 @@ function loadCompanyCore(slug) {
     }
   /* The certification reviews on this invoice: unticking one keeps it for the
      next invoice. Kept in INV so a redraw does not tick it again. */
+  /* Redraw after a tick, then put the page back where it was. */
+  function refreshHere(sel) {
+    var y = window.scrollY || 0, old = document.querySelector(sel), n = 0;
+    rvTicksSave();
+    refresh();
+    (function back() {
+      var now = document.querySelector(sel);
+      if (now && now !== old) { try { window.scrollTo(0, y); } catch (e) {} return; }
+      if (++n < 80) setTimeout(back, 100);
+    })();
+  }
   document.querySelectorAll('[data-inv-rv]').forEach(function (cb) {
     cb.addEventListener('change', function () {
       keepFields();
       INV.reviewsOff = INV.reviewsOff || {};
       var k = cb.getAttribute('data-inv-rv');
       if (cb.checked) delete INV.reviewsOff[k]; else INV.reviewsOff[k] = 1;
-      refresh();
+      refreshHere('[data-inv-rv="' + k + '"]');
     });
   });
   document.querySelectorAll('[data-inv-rv-on]').forEach(function (cb) {
@@ -9470,7 +9508,22 @@ function loadCompanyCore(slug) {
       INV.reviewsOn = INV.reviewsOn || {};
       var k = cb.getAttribute('data-inv-rv-on');
       if (cb.checked) INV.reviewsOn[k] = 1; else delete INV.reviewsOn[k];
-      refresh();
+      refreshHere('[data-inv-rv-on="' + k + '"]');
+    });
+  });
+  document.querySelectorAll('[data-go-rv]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      var t = document.querySelector('[data-rv-row]');
+      if (t) t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+  /* A tap anywhere on a review's row ticks it, not only the small box. */
+  document.querySelectorAll('tr[data-rv-row]').forEach(function (tr) {
+    tr.addEventListener('click', function (e) {
+      if (e.target.closest('input,a,button,label')) return;
+      var cb = tr.querySelector('input[type="checkbox"]');
+      if (cb) cb.click();
     });
   });
     /* ⚠ Typing a field used to call refresh(), which threw away the loaded
@@ -9800,7 +9853,7 @@ function loadCompanyCore(slug) {
             });
         })
         .then(function () {
-          INV.up = null; INV.reviewsOff = null; INV.reviewsOn = null;
+          INV.up = null; INV.reviewsOff = null; INV.reviewsOn = null; rvTicksDrop();
           toast('Invoice ' + up.number + ' has been submitted.', 'good');
           refresh();
         })

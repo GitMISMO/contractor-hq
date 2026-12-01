@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-01
+
+- Assessors can invoice a certification review before it is finished, once (Jonna, for Falcon and every assessor firm). My Invoices lists every review not yet invoiced, finished or still in progress, with where it is in the CMS: finished ones are ticked, and the firm ticks any in-progress review it is billing now. A review on an invoice leaves the list for good unless that invoice is taken back. Nothing ticked now reads Nothing to Invoice Yet instead of Cannot Be Submitted, and Help has an Invoicing Certification Reviews section [20261201a]
+
 ## 2026-11-30
 
 - Background problems now show on System Health instead of pop-ups. Nobody's screen names GitHub's hourly limit or the relay's settings any more: a save that has to wait says calmly it will save shortly, a page that could not load says to try again in a few minutes, and a refused folder says nothing was lost. The cause, and anything only Contractor HQ can see (the email flow not sending emails due for over three hours, the Certification Management System's reviews file not reading), goes on a quiet System Health line in Setup that only Jonna sees, with what is wrong, since when and what fixes it. Same calm wording on the staff review page (CN-120) [20261130a]

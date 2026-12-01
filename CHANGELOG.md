@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-12-01
 
+- Invoicing reviews: a tick now keeps your place on the page instead of jumping to the top, the ticks are kept if the page reloads (until the invoice goes), a tap anywhere on a review's row ticks it, and Nothing to Invoice Yet points at the Bill column [20261201b]
 - Assessors can invoice a certification review before it is finished, once (Jonna, for Falcon and every assessor firm). My Invoices lists every review not yet invoiced, finished or still in progress, with where it is in the CMS: finished ones are ticked, and the firm ticks any in-progress review it is billing now. A review on an invoice leaves the list for good unless that invoice is taken back. Nothing ticked now reads Nothing to Invoice Yet instead of Cannot Be Submitted, and Help has an Invoicing Certification Reviews section [20261201a]
 
 ## 2026-11-30

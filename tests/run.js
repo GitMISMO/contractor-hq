@@ -1235,6 +1235,44 @@ function tracked(dir) {
     expect(/reviews: \(exp\.reviews \|\| \[\]\)\.map[\s\S]{0,400}key: r\.key, row: r\.row[\s\S]{0,200}kind: r\.kind, renewalNumber: r\.renewalNumber/.test(src), 'the firm-side record keeps the field names the CMS reads');
   });
 
+  /* Jonna, 1 Dec 2026 (20261201a): an assessor may invoice a review before it is
+     finished, as long as it has not been invoiced before. Every assessor firm. */
+  await check('Assessors can invoice a review still in progress, once', async () => {
+    const src = read(path.join(DIR, 'index.html'));
+    if (src.indexOf('function reviewsInProgress') < 0) return;
+    const m = /var REVIEW_FINISHED = [\s\S]*?\nfunction reviewsTable\(/.exec(src);
+    const ctx = { INV: {} };
+    const P = vm.runInNewContext(
+      'function perReviewOrder(o) { return !!(o && (o.source === "certification" || o.feeType === "perReview")); }' +
+      'function esc(s) { return String(s == null ? "" : s); } function money(n) { return "$" + Number(n).toFixed(2); }' +
+      m[0].replace(/\nfunction reviewsTable\($/, '\n') +
+      ';({ prog: reviewsInProgress, open: reviewsOpen, picked: reviewsPicked, block: reviewsBlock })', ctx);
+    const F = { orders: [{ id: 'o-1', subject: 'FY 2027 RON Renewal Assessment and Certification Reviews', source: 'certification' }] };
+    const eng = [
+      { row: 601, kind: 'renewal', renewalNumber: 2, org: 'Sample Notary Co', program: 'RON', state: 'Certified', assessorFee: 2000 },
+      { row: 602, kind: 'renewal', renewalNumber: 1, org: 'Example Sign LLC', program: 'RON', state: 'DemoScheduled', stateLabel: 'Demo Scheduled', assessorFee: null },
+      { row: 603, kind: 'initial', renewalNumber: null, org: 'Demo eClose', program: 'RON', state: 'AwaitingArtifacts', assessorFee: 4000 },
+      { row: 604, kind: 'renewal', renewalNumber: 3, org: 'Billed Already', program: 'RON', state: 'DemoScheduled', assessorFee: 2000 }];
+    const invoices = [{ id: 'a', state: 'sent', reviews: [{ key: '604|renewal|3' }] }];
+    const C = { slug: 'sample', F, reviewsFile: { engagements: eng }, invoices };
+    const prog = P.prog(C, invoices).map(r => r.key);
+    expect(prog.join(',') === '602|renewal|1,603|initial|', 'in-progress reviews not yet invoiced should be offered, and an invoiced one never again: ' + prog);
+    vm.runInNewContext('INV.reviewsOff = {}; INV.reviewsOn = {}; INV.list = []', ctx);
+    let picked = P.picked(C, invoices).map(r => r.key);
+    expect(picked.join(',') === '601|renewal|2', 'only the finished review should be ticked to start with: ' + picked);
+    vm.runInNewContext('INV.reviewsOn["603|initial|"] = 1', ctx);
+    picked = P.picked(C, invoices).map(r => r.key);
+    expect(picked.includes('603|initial|') && picked.includes('601|renewal|2') && !picked.includes('602|renewal|1'), 'ticking an in-progress review should put it on the invoice: ' + picked);
+    vm.runInNewContext('INV.list = ' + JSON.stringify(invoices), ctx);
+    const html = P.block(Object.assign({ reviewsWanted: true }, C), P.open(C, invoices), { reviewsTotal: 6000 });
+    expect(/data-inv-rv-on="602\|renewal\|1"/.test(html) && !/data-inv-rv-on="602\|renewal\|1" checked/.test(html), 'an in-progress review should be listed, unticked');
+    expect(/in progress/.test(html) && !/604\|renewal\|3/.test(html), 'the list should say which are in progress and leave out the invoiced one');
+    // the taken-back rule still frees a review
+    const back = [{ id: 'a', state: 'takenback', reviews: [{ key: '604|renewal|3' }] }];
+    expect(P.prog(C, back).some(r => r.key === '604|renewal|3'), 'a review on a taken-back invoice should be offered again');
+    expect(/Nothing to Invoice Yet/.test(src) && /Invoicing Certification Reviews/.test(src), 'nothing ticked should read as nothing to invoice, and Help should say how');
+  });
+
   await check('Staff: one Service Orders page with every order, past years read only', async () => {
     if (!hasPast) return;
     const s = await open(opts({ who: 'admin' }));

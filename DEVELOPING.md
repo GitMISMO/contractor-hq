@@ -323,6 +323,8 @@ change. (Moved out of the flow on Nov 10, 2026.)
 
 When a company accepts or asks a question, the portal strikes that order off its waiting reminders.
 
+The flow sends exactly one AP email per invoice-to-payable notice (Invoice to Process, Jonna cc'd); it has no second send step of its own wording ("MISMO vendor bill - ..." / "Invoice for Payment" was removed under CN-131, Dec 1, 2026).
+
 **Other connections.**
 
 | From | To | What | Where |

@@ -1271,6 +1271,11 @@ function tracked(dir) {
     const back = [{ id: 'a', state: 'takenback', reviews: [{ key: '604|renewal|3' }] }];
     expect(P.prog(C, back).some(r => r.key === '604|renewal|3'), 'a review on a taken-back invoice should be offered again');
     expect(/Nothing to Invoice Yet/.test(src) && /Invoicing Certification Reviews/.test(src), 'nothing ticked should read as nothing to invoice, and Help should say how');
+    // 20261201b (Falcon, 1 Dec 2026): ticks survive a reload, a tick keeps the place, the whole row ticks
+    if (src.indexOf('THE TICKS ARE KEPT') >= 0) {
+      expect(/sessionStorage\.setItem\(INV\.rvFor/.test(src) && /rvTicksDrop\(\)/.test(src), 'ticks should be kept in the tab until the invoice goes');
+      expect(/refreshHere\('\[data-inv-rv-on="/.test(src) && /tr\[data-rv-row\]/.test(src), 'a tick should keep the place, and the row should tick');
+    }
   });
 
   await check('Staff: one Service Orders page with every order, past years read only', async () => {

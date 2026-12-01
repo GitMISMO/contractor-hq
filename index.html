@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261130a">
+<meta name="so-version" content="20261201a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -5216,6 +5216,12 @@ window.H = (function () {
      the message can never disagree about whether this can be sent. */
   function invoiceOutcome(exp, checks, up) {
     var stops = invoiceStops(checks);
+    /* Nothing to bill yet is not a fault, and should not read like one (Falcon, 1 Dec 2026). */
+    if (stops.length && stops.every(function (c) { return c.key === 'nothing'; })) {
+      return { key: 'nothing', label: 'Nothing to Invoice Yet', tone: '', can: false,
+        say: exp && exp.reviewsOnly ? 'Tick the reviews you are billing and it can go.'
+          : 'Nothing has been submitted for this period yet.' };
+    }
     if (stops.length) {
       return { key: 'cannot', label: 'Cannot Be Submitted', tone: 'bad', can: false,
         say: 'Something has to be sorted before this period can be invoiced.' };
@@ -5268,9 +5274,8 @@ window.H = (function () {
     var out = [];
     if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length && exp.reviewsOnly) {
     out.push({ stop: true, key: 'nothing',
-      say: 'No certification reviews are ticked on this invoice, so there is nothing to invoice ' +
-        'yet. A review appears in the list above once your work on it is finished and MISMO ' +
-        'has approved it.' });
+      say: 'No certification reviews are ticked yet. Tick each review you are billing in the ' +
+        'list above \u2014 finished or still in progress \u2014 and the invoice can go.' });
   } else if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length) {
       out.push({ stop: true, key: 'nothing',
         say: 'No time has been submitted for ' + esc(H.periodLabel(period)) + ' yet, so there is ' +
@@ -5438,12 +5443,38 @@ function reviewsOpen(C, invoices) {
       orderId: o ? o.id : null, subject: o ? (o.subject || '') : '' };
   }).sort(function (a, b) { return (Number(a.row) || 0) - (Number(b.row) || 0); });
 }
+/* ⚠ A REVIEW CAN BE INVOICED BEFORE IT IS FINISHED (Jonna, 1 Dec 2026: "falcon can
+   invoice us even if the assessment is not complete as long as they have not invoiced
+   us before for that assessment, that goes for all assessors"). Every review of the
+   firm's that is not finished and not on an invoice yet, at whatever stage the CMS
+   shows. The once-only rule is the same as for finished ones: on an invoice that has
+   not been taken back, it is off the list for good. */
+function reviewsInProgress(C, invoices) {
+  var file = C && C.reviewsFile;
+  if (!file || !Array.isArray(file.engagements)) return [];
+  var billed = reviewsBilled(invoices);
+  var prior = REVIEWS_BILLED_BEFORE[C.slug] || {};
+  return file.engagements.filter(function (e) {
+    return e && !reviewFinished(e) && !billed[reviewKey(e)] && !prior[reviewKey(e)];
+  }).map(function (e) {
+    var o = reviewOrderFor(C.F || {}, e);
+    var fee = (e.assessorFee == null || e.assessorFee === '') ? null : Number(e.assessorFee);
+    return { key: reviewKey(e), row: e.row, org: e.org || '', program: e.program || '',
+      product: e.product || '', kind: e.kind || '',
+      renewalNumber: e.renewalNumber == null ? null : e.renewalNumber,
+      state: e.state || '', stateLabel: e.stateLabel || e.state || '', inProgress: true,
+      fee: (fee == null || !isFinite(fee)) ? null : fee,
+      orderId: o ? o.id : null, subject: o ? (o.subject || '') : '' };
+  }).sort(function (a, b) { return (Number(a.row) || 0) - (Number(b.row) || 0); });
+}
 /* The ones on this invoice: every finished review is ticked until somebody
    unticks it, because the portal already knows what should be billed. An
-   unticked one stays on the list for the next invoice. */
+   unticked one stays on the list for the next invoice. A review still in
+   progress is the other way round: unticked until the firm ticks it. */
 function reviewsPicked(C, invoices) {
-  var off = INV.reviewsOff || {};
-  return reviewsOpen(C, invoices).filter(function (r) { return !off[r.key]; });
+  var off = INV.reviewsOff || {}, on = INV.reviewsOn || {};
+  return reviewsOpen(C, invoices).filter(function (r) { return !off[r.key]; })
+    .concat(reviewsInProgress(C, invoices).filter(function (r) { return on[r.key]; }));
 }
 /* Read the firm's engagements onto C. Only for a company that has per-review
    orders, only on the full key, and only if this sign-in holds the firm's
@@ -5488,27 +5519,32 @@ function reviewsBlock(C, open, exp) {
     return head + '<div class="note"><b>Your finished certification reviews could not be ' +
       'listed.</b> ' + esc(C.reviewsError) + '</div>';
   }
-  if (!open.length) {
-    return head + '<p class="empty">No finished certification reviews are waiting to be ' +
-      'invoiced. A review appears here once your work on it is finished and MISMO has ' +
-      'approved it.</p>';
+  var prog = reviewsInProgress(C, INV.list || []);
+  if (!open.length && !prog.length) {
+    return head + '<p class="empty">Every certification review of yours has been invoiced. ' +
+      'A new one appears here as soon as MISMO starts it.</p>';
   }
-  var off = INV.reviewsOff || {};
+  var off = INV.reviewsOff || {}, on = INV.reviewsOn || {};
+  var all = open.concat(prog);
   return head +
-    '<p class="fineprint"><b>Every review you have finished and not yet invoiced.</b> The fee ' +
-    'is what MISMO pays for that review. Untick one you are not billing this time and it ' +
-    'stays here for the next invoice.</p>' +
+    '<p class="fineprint"><b>Every review of yours not yet invoiced, finished or not.</b> ' +
+    'Finished ones are ticked. <b>Tick any review still in progress that you are billing now.</b> ' +
+    'A review can be invoiced once; anything you leave unticked stays here for the next invoice. ' +
+    'The fee is what MISMO pays for that review; where it says Not Set, put the fee on your ' +
+    'invoice and say so in the note.</p>' +
     '<div class="tbl"><table><thead><tr><th>Bill</th><th>Company</th><th>Certification</th>' +
     '<th>Review</th><th class="hide-narrow">Where It Is</th><th class="n">Fee</th></tr></thead><tbody>' +
-    open.map(function (r) {
-      return '<tr><td><input type="checkbox" data-inv-rv="' + esc(r.key) + '"' +
-        (off[r.key] ? '' : ' checked') + ' aria-label="Bill this review"></td>' +
+    all.map(function (r) {
+      var ticked = r.inProgress ? !!on[r.key] : !off[r.key];
+      return '<tr' + (r.inProgress ? ' class="rv-prog"' : '') + '><td><input type="checkbox" ' +
+        (r.inProgress ? 'data-inv-rv-on' : 'data-inv-rv') + '="' + esc(r.key) + '"' +
+        (ticked ? ' checked' : '') + ' aria-label="Bill this review"></td>' +
         '<td>' + esc(r.org) + '</td>' +
         '<td>' + esc(r.program) +
         (r.product ? ' <span class="fineprint">' + esc(r.product) + '</span>' : '') + '</td>' +
         '<td>' + esc(reviewKindLabel(r.kind)) + '</td>' +
-        '<td class="hide-narrow">' + esc(r.stateLabel) + '</td>' +
-        '<td class="n">' + (r.fee == null ? '<span class="fineprint">Not set</span>' : money(r.fee)) +
+        '<td class="hide-narrow">' + esc(r.stateLabel) + (r.inProgress ? ' <span class="fineprint">\u00b7 in progress</span>' : '') + '</td>' +
+        '<td class="n">' + (r.fee == null ? '<span class="fineprint">Not Set</span>' : money(r.fee)) +
         '</td></tr>';
     }).join('') +
     '</tbody><tfoot><tr><th></th><th>On This Invoice</th><th></th><th></th>' +
@@ -9085,7 +9121,7 @@ function loadCompanyCore(slug) {
       '<p class="lede">An invoice covers <b>the month prior</b> and is due by the end of the ' +
       'first full week of the month after it. <b>The portal already knows what it should say</b> ' +
       (exp.reviewsOnly
-      ? '\u2014 the certification reviews you have finished, at the fee for each.</p>'
+      ? '\u2014 your certification reviews not yet invoiced, at the fee for each. A review can be invoiced before it is finished, once.</p>'
       : exp.reviewsTotal
         ? '\u2014 the hours your people have submitted, at each order\u2019s own rate, and the ' +
           'certification reviews you have finished.</p>'
@@ -9125,8 +9161,12 @@ function loadCompanyCore(slug) {
     /* ---- the checks ----------------------------------------------------- */
     var stops = invoiceStops(checks);
     var notes = checks.filter(function (c) { return !c.stop; });
+    var nothingOnly = stops.length && stops.every(function (c) { return c.key === 'nothing'; });
     var checksHtml =
-      (stops.length
+      (nothingOnly
+        ? '<div class="note"><b>Nothing to invoice yet.</b><ul class="plain">' +
+          stops.map(function (c) { return '<li>' + c.say + '</li>'; }).join('') + '</ul></div>'
+        : stops.length
         ? '<div class="note bad"><b>' + (stops.length === 1 ? 'This has' : 'These have') +
           ' to be sorted first.</b><ul class="plain">' +
           stops.map(function (c) { return '<li>' + c.say + '</li>'; }).join('') + '</ul></div>'
@@ -9421,6 +9461,15 @@ function loadCompanyCore(slug) {
       INV.reviewsOff = INV.reviewsOff || {};
       var k = cb.getAttribute('data-inv-rv');
       if (cb.checked) delete INV.reviewsOff[k]; else INV.reviewsOff[k] = 1;
+      refresh();
+    });
+  });
+  document.querySelectorAll('[data-inv-rv-on]').forEach(function (cb) {
+    cb.addEventListener('change', function () {
+      keepFields();
+      INV.reviewsOn = INV.reviewsOn || {};
+      var k = cb.getAttribute('data-inv-rv-on');
+      if (cb.checked) INV.reviewsOn[k] = 1; else delete INV.reviewsOn[k];
       refresh();
     });
   });
@@ -9751,7 +9800,7 @@ function loadCompanyCore(slug) {
             });
         })
         .then(function () {
-          INV.up = null; INV.reviewsOff = null;
+          INV.up = null; INV.reviewsOff = null; INV.reviewsOn = null;
           toast('Invoice ' + up.number + ' has been submitted.', 'good');
           refresh();
         })
@@ -15708,6 +15757,15 @@ function loadCompanyCore(slug) {
       '<b>Expenses to Claim</b> at the foot of My Invoices.</p>');
   }
 
+  /* Jonna, 1 Dec 2026: an assessor may invoice a review before it is finished, once. */
+  function helpReviewInvoicing() {
+    return blk('Invoicing Certification Reviews', steps([
+      'My Invoices lists <b>every review of yours that has not been invoiced</b>, finished or still in progress, with where it is in the Certification Management System.',
+      'Finished reviews are ticked for you. <b>Tick any review still in progress that you are billing now</b> — you do not have to wait for it to finish.',
+      '<b>Each review is invoiced once.</b> When it is on an invoice it leaves the list for good, unless that invoice is taken back.',
+      'Where the fee says <b>Not Set</b>, put the fee on your invoice and say so in the note; MISMO confirms it.']));
+  }
+
   function helpAwaySeeing() {
     return blk('Your Company’s Time', steps([
       '<b>The Company’s Month</b> is the reconciliation view: every service order, the hours against it this month, and who the hours were for.',
@@ -15752,6 +15810,7 @@ function loadCompanyCore(slug) {
         + (o.expenses ? helpExpenses() : '')
         + (o.timeManager ? helpAwaySeeing() : '')
         + (o.canInvoice ? helpInvoicing() : '')
+        + (o.canInvoice && ((F && F.orders) || []).some(function (x) { return perReviewOrder(x); }) ? helpReviewInvoicing() : '')
         + blk('Seeing Whether an Order Is Running Out', steps([
           'Open <b>My Service Orders</b>. It shows <b>Allotted</b>, <b>Used</b> and <b>Remaining</b> in hours for every order you work on.',
           'Those are the <b>whole order</b>, not your share — when several of you cover the same order, that is the only figure that says whether it is close to running out.',
@@ -15813,6 +15872,7 @@ function loadCompanyCore(slug) {
           'If MISMO has a question, the invoice comes back with it and the hours are yours again.',
           'Once approved it goes to <b>MBA accounts payable</b>, and the weeks behind it lock.',
           'Once <b>paid</b>, those weeks close for good — a correction after that goes on the next period.']))
+        + (((F && F.orders) || []).some(function (x) { return perReviewOrder(x); }) ? helpReviewInvoicing() : '')
         + (o.expenses ? helpExpenses() : blk('Expense Invoices', steps([
           'Each of your people submits their expenses <b>all at once</b>, as one <b>expense report</b>.',
           '<b>Send one expense invoice for each report</b>, separately from your monthly hours invoice. It is checked against the report to the cent.',

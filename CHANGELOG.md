@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-12-02
 
+- Invoicing reviews made simple (Jonna): a review not yet invoiced can be invoiced, finished or not; one already invoiced can still go on an invoice, and MISMO sees an Invoiced Before flag (it never stops the send or the approval). On MISMO's side, an invoice from a firm paid per review with no certifications recorded shows one thing, Certifications to Record, instead of Does Not Match and They Gave No Reason as well [20261202c]
 - A firm paid per review can always send its invoice as soon as its PDF is attached, ticked reviews, total or note or not; with no number typed, the file name stands in (Jonna: "just let her submit"). Fixes 20261202a, where the screen said Falcon could send but the live answer and the Submit button still said nothing to invoice. A note box for MISMO is there for naming the reviews [20261202b]
 - Invoicing reviews: a sign-in that cannot read the firm's reviews (no Assessor Portal key) can now send its invoice. The reviews go on the PDF and are named in the note, and MISMO records them when it approves. Before, the empty list meant nothing could be ticked and the invoice was stopped (Falcon) [20261202a]
 

@@ -5222,7 +5222,12 @@ window.H = (function () {
        A firm paid per review can send its invoice as soon as its PDF and total are in,
        whatever is or is not ticked. Jonna checks it when she approves it, and records
        the reviews it covers there. */
-    if (exp && exp.reviewsOnly && up && up.file && !up.tooBig && up.total != null && up.total !== '') {
+    if (exp && exp.reviewsOnly && up && up.file && !up.tooBig) {
+      if (up.total == null || up.total === '') {
+        return { key: 'ready', label: 'Ready to Send', tone: '', can: true, diff: null,
+          say: 'Send it when you are ready. Put the total in if you can, and name the reviews it covers ' +
+            'in the note if they are not ticked above. MISMO checks it when it approves it.' };
+      }
       var d0 = Math.round((Number(up.total) - exp.total) * 100) / 100;
       var same = Math.abs(d0) < 0.005;
       return { key: same ? 'matches' : 'ready', label: same ? 'It Matches' : 'Ready to Send',
@@ -9809,6 +9814,11 @@ function loadCompanyCore(slug) {
     if (go) go.addEventListener('click', function () {
       keepFields();
       var up = INV.up || {};
+      /* Jonna, 2 Dec 2026: nothing stops a firm paid per review sending its invoice. With no
+         number typed, the PDF's own file name stands in for it. */
+      if (!up.number && C.F && (C.F.orders || []).some(function (o) { return perReviewOrder(o); }) && up.name) {
+        up.number = String(up.name).replace(/\.pdf$/i, '').slice(0, 40);
+      }
       if (!up.number) { toast('The invoice number is needed \u2014 it is what MISMO quotes back.', 'warn'); return; }
       /* ⚠ Two invoices with one number is how something gets paid twice. */
       if (numberUsed(invoices, up.number)) {

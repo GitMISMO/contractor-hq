@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261201b">
+<meta name="so-version" content="20261202a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -5274,7 +5274,12 @@ window.H = (function () {
      the invoice or merely wants saying. */
   function invoiceChecks(F, files, period, exp, priorInvoices) {
     var out = [];
-    if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length && exp.reviewsOnly) {
+    if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length && exp.reviewsOnly && exp.reviewsUnread) {
+    out.push({ stop: false, key: 'reviewsUnread',
+      say: 'Your certification reviews could not be listed here, so <b>put the reviews you are billing on your ' +
+        'invoice PDF and name them in the note</b> (company, certification, initial or renewal). ' +
+        'MISMO records them against your invoice when it approves it.' });
+  } else if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length && exp.reviewsOnly) {
     out.push({ stop: true, key: 'nothing',
       say: 'No certification reviews are ticked yet. <b>Tick the box in the Bill column</b> beside each ' +
         'review you are billing in the <a href="#" data-go-rv>list above</a> \u2014 finished or still in ' +
@@ -9128,6 +9133,11 @@ function loadCompanyCore(slug) {
     }
 
     var exp = expectedInvoice(F, files, period, reviewsPicked(C, invoices));
+    /* ⚠ Reviews that could not be read must never stop the invoice (Falcon, 2 Dec 2026).
+       Maria's sign-in has no Assessor Portal key, so her list was empty, nothing could
+       be ticked, and "nothing to invoice" stopped her for two days. The screen already
+       told her to put the reviews on her invoice and say so in the note: now she can. */
+    exp.reviewsUnread = !!(C.reviewsWanted && (C.reviewsError || !C.reviewsFile));
     var checks = invoiceChecks(F, files, period, exp, invoices);
     var out = invoiceOutcome(exp, checks, INV.up);
     var due = H.dueState(period, new Date());

@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-02
+
+- Invoicing reviews: a sign-in that cannot read the firm's reviews (no Assessor Portal key) can now send its invoice. The reviews go on the PDF and are named in the note, and MISMO records them when it approves. Before, the empty list meant nothing could be ticked and the invoice was stopped (Falcon) [20261202a]
+
 ## 2026-12-01
 
 - Invoicing reviews: a tick now keeps your place on the page instead of jumping to the top, the ticks are kept if the page reloads (until the invoice goes), a tap anywhere on a review's row ticks it, and Nothing to Invoice Yet points at the Bill column [20261201b]

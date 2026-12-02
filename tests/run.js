@@ -1266,6 +1266,13 @@ function tracked(dir) {
     vm.runInNewContext('INV.list = ' + JSON.stringify(invoices), ctx);
     const html = P.block(Object.assign({ reviewsWanted: true }, C), P.open(C, invoices), { reviewsTotal: 6000 });
     expect(/data-inv-rv-on="602\|renewal\|1"/.test(html) && !/data-inv-rv-on="602\|renewal\|1" checked/.test(html), 'an in-progress review should be listed, unticked');
+    if (src.indexOf('function reviewsInvoicedAlready') >= 0) {
+      // 20261202c (Jonna, 2 Dec 2026): one invoiced before can still go on an invoice, unticked, marked, and flagged to MISMO
+      expect(/in progress/.test(html) && /data-inv-rv-on="604\|renewal\|3"(?! checked)/.test(html) && /invoiced already/.test(html), 'an invoiced review should be offered again, unticked and marked');
+      vm.runInNewContext('INV.reviewsOn = { "604|renewal|3": 1 }; INV.reviewsOff = {}', ctx);
+      expect(P.picked(C, invoices).some(r => r.key === '604|renewal|3'), 'ticking an invoiced review should put it on the invoice');
+      expect(/function reviewsInvoicedBefore/.test(src) && /Invoiced Before/.test(src) && /Certifications to Record/.test(src), 'MISMO should get one flag for each case, not a stop');
+    } else
     expect(/in progress/.test(html) && !/604\|renewal\|3/.test(html), 'the list should say which are in progress and leave out the invoiced one');
     // the taken-back rule still frees a review
     const back = [{ id: 'a', state: 'takenback', reviews: [{ key: '604|renewal|3' }] }];

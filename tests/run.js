@@ -1295,7 +1295,29 @@ function tracked(dir) {
       const c2 = fx.checks({ orders: [] }, [], '11/2026', exp, []);
       expect(fx.stops(c2).some(x => x.key === 'nothing'), 'with reviews listed and none ticked, it should still wait for a tick');
     }
-    expect(/exp\.reviewsUnread = !!\(C\.reviewsWanted && \(C\.reviewsError \|\| !C\.reviewsFile\)\)/.test(src), 'the invoice screen must mark unreadable reviews');
+    expect(/(exp|e)\.reviewsUnread = !!\(C\.reviewsWanted && \(C\.reviewsError \|\| !C\.reviewsFile\)\)/.test(src), 'the invoice screen must mark unreadable reviews');
+  });
+
+  /* Falcon, 2 Dec 2026 (20261202b): Maria, a signer at a firm paid per review whose sign-in
+     cannot read the firm's reviews, attaches her PDF and puts in the total, and it SENDS.
+     20261202a showed she could, then the live answer and the button still said no. */
+  await check('A firm paid per review can always send its invoice once the PDF and total are in', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('function invoiceExp') < 0) return;
+    const store = mkStore();
+    store.S['so-northwind|orders/northwind.json'].orders.forEach(x => { x.feeType = 'perReview'; });
+    const pub = store.S['so-northwind|orders-public/northwind.json'];
+    if (pub && pub.orders) pub.orders.forEach(x => { x.feeType = 'perReview'; });
+    const s = await open(opts({ who: 'sam', store }));
+    const p = s.page;
+    await wait(s, 3000); await nav(p, 'My Invoices'); await wait(s, 500);
+    await p.setInputFiles('#inv-file', path.join(__dirname, 'sample-invoice.pdf')); await wait(s, 2500);
+    await p.fill('#inv-num', 'TEST-1126'); await p.fill('#inv-total', '6000'); await wait(s, 400);
+    const dis = await p.evaluate(() => document.getElementById('inv-go').disabled);
+    expect(!dis, 'Submit should be on once the PDF and total are in');
+    await p.click('#inv-go'); await wait(s, 3000);
+    const iv = ((store.S['so-northwind|invoices/northwind.json'] || {}).invoices || []).map(x => x.number);
+    expect(iv.includes('TEST-1126'), 'the invoice should have been sent: ' + JSON.stringify(iv));
+    noErrors(s.errs); await s.close();
   });
 
   await check('Staff: one Service Orders page with every order, past years read only', async () => {

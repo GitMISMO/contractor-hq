@@ -1278,6 +1278,26 @@ function tracked(dir) {
     }
   });
 
+  /* Falcon, 2 Dec 2026 (20261202a): a sign-in that cannot read the firm's reviews (no
+     Assessor Portal key) must still be able to send its invoice, with the reviews in the note. */
+  await check('An assessor whose reviews cannot be read can still send the invoice', async () => {
+    const src = read(path.join(DIR, 'index.html'));
+    if (src.indexOf('exp.reviewsUnread') < 0) return;
+    const m = /function invoiceChecks\([\s\S]*?\n  function invoiceStops\(checks\) \{[^\n]*\n/.exec(src);
+    expect(m, 'invoiceChecks could not be found');
+    const fx = vm.runInNewContext('var H = { periodLabel: function (p) { return p; } }; function esc(s) { return String(s); }' +
+      'function money(n) { return "$" + n; } function round2(n) { return n; } function perReviewOrder(o) { return o && o.source === "certification"; }' +
+      'function feeLabel() { return ""; } function expensesIn() { return []; }' + m[0] + ';({ checks: invoiceChecks, stops: invoiceStops })');
+    const exp = { lines: [], expensesTotal: 0, reviews: [], reviewsOnly: true, held: [], notApproved: 0, total: 0 };
+    const c = fx.checks({ orders: [] }, [], '11/2026', Object.assign({ reviewsUnread: true }, exp), []);
+    {
+      expect(!fx.stops(c).length && c.some(x => x.key === 'reviewsUnread'), 'unreadable reviews must not stop the invoice: ' + JSON.stringify(c.map(x => x.key)));
+      const c2 = fx.checks({ orders: [] }, [], '11/2026', exp, []);
+      expect(fx.stops(c2).some(x => x.key === 'nothing'), 'with reviews listed and none ticked, it should still wait for a tick');
+    }
+    expect(/exp\.reviewsUnread = !!\(C\.reviewsWanted && \(C\.reviewsError \|\| !C\.reviewsFile\)\)/.test(src), 'the invoice screen must mark unreadable reviews');
+  });
+
   await check('Staff: one Service Orders page with every order, past years read only', async () => {
     if (!hasPast) return;
     const s = await open(opts({ who: 'admin' }));

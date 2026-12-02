@@ -1311,6 +1311,8 @@ function tracked(dir) {
     const p = s.page;
     await wait(s, 3000); await nav(p, 'My Invoices'); await wait(s, 500);
     await p.setInputFiles('#inv-file', path.join(__dirname, 'sample-invoice.pdf')); await wait(s, 2500);
+    await p.fill('#inv-total', ''); await wait(s, 300);
+    expect(!(await p.evaluate(() => document.getElementById('inv-go').disabled)), 'Submit should be on as soon as the PDF is attached, total or not');
     await p.fill('#inv-num', 'TEST-1126'); await p.fill('#inv-total', '6000'); await wait(s, 400);
     const dis = await p.evaluate(() => document.getElementById('inv-go').disabled);
     expect(!dis, 'Submit should be on once the PDF and total are in');

@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261202b">
+<meta name="so-version" content="20261202c">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -5493,6 +5493,25 @@ function reviewsInProgress(C, invoices) {
       orderId: o ? o.id : null, subject: o ? (o.subject || '') : '' };
   }).sort(function (a, b) { return (Number(a.row) || 0) - (Number(b.row) || 0); });
 }
+/* Reviews already on an invoice (or billed before the portal). Jonna, 2 Dec 2026: the firm
+   can still put one on an invoice; MISMO gets a flag, and nothing stops the send. */
+function reviewsInvoicedAlready(C, invoices) {
+  var file = C && C.reviewsFile;
+  if (!file || !Array.isArray(file.engagements)) return [];
+  var billed = reviewsBilled(invoices);
+  var prior = REVIEWS_BILLED_BEFORE[C.slug] || {};
+  return file.engagements.filter(function (e) {
+    return e && (billed[reviewKey(e)] || prior[reviewKey(e)]);
+  }).map(function (e) {
+    var k = reviewKey(e), iv = billed[k];
+    var fee = (e.assessorFee == null || e.assessorFee === '') ? null : Number(e.assessorFee);
+    return { key: k, row: e.row, org: e.org || '', program: e.program || '', product: e.product || '',
+      kind: e.kind || '', renewalNumber: e.renewalNumber == null ? null : e.renewalNumber,
+      state: e.state || '', stateLabel: e.stateLabel || e.state || '', inProgress: true, again: true,
+      againOn: iv ? (iv.number || 'an earlier invoice') : 'before Contractor HQ',
+      fee: (fee == null || !isFinite(fee)) ? null : fee, orderId: null, subject: '' };
+  }).sort(function (a, b) { return (Number(a.row) || 0) - (Number(b.row) || 0); });
+}
 /* The ones on this invoice: every finished review is ticked until somebody
    unticks it, because the portal already knows what should be billed. An
    unticked one stays on the list for the next invoice. A review still in
@@ -5500,7 +5519,8 @@ function reviewsInProgress(C, invoices) {
 function reviewsPicked(C, invoices) {
   var off = INV.reviewsOff || {}, on = INV.reviewsOn || {};
   return reviewsOpen(C, invoices).filter(function (r) { return !off[r.key]; })
-    .concat(reviewsInProgress(C, invoices).filter(function (r) { return on[r.key]; }));
+    .concat(reviewsInProgress(C, invoices).filter(function (r) { return on[r.key]; }))
+    .concat(reviewsInvoicedAlready(C, invoices).filter(function (r) { return on[r.key]; }));
 }
 /* Read the firm's engagements onto C. Only for a company that has per-review
    orders, only on the full key, and only if this sign-in holds the firm's
@@ -5545,7 +5565,7 @@ function reviewsBlock(C, open, exp) {
     return head + '<div class="note"><b>Your finished certification reviews could not be ' +
       'listed.</b> ' + esc(C.reviewsError) + '</div>';
   }
-  var prog = reviewsInProgress(C, INV.list || []);
+  var prog = reviewsInProgress(C, INV.list || []).concat(reviewsInvoicedAlready(C, INV.list || []));
   if (!open.length && !prog.length) {
     return head + '<p class="empty">Every certification review of yours has been invoiced. ' +
       'A new one appears here as soon as MISMO starts it.</p>';
@@ -5569,7 +5589,7 @@ function reviewsBlock(C, open, exp) {
         '<td>' + esc(r.program) +
         (r.product ? ' <span class="fineprint">' + esc(r.product) + '</span>' : '') + '</td>' +
         '<td>' + esc(reviewKindLabel(r.kind)) + '</td>' +
-        '<td class="hide-narrow">' + esc(r.stateLabel) + (r.inProgress ? ' <span class="fineprint">\u00b7 in progress</span>' : '') + '</td>' +
+        '<td class="hide-narrow">' + esc(r.stateLabel) + (r.again ? ' <span class="fineprint">\u00b7 invoiced already (' + esc(r.againOn) + ')</span>' : r.inProgress ? ' <span class="fineprint">\u00b7 in progress</span>' : '') + '</td>' +
         '<td class="n">' + (r.fee == null ? '<span class="fineprint">Not Set</span>' : money(r.fee)) +
         '</td></tr>';
     }).join('') +
@@ -5597,6 +5617,23 @@ function reviewsBlock(C, open, exp) {
  *   reviews[].key/row/kind/renewalNumber/org/program/product/fee. Add fields
  *   if needed; never rename or remove one. A taken-back invoice is ignored.
  * ======================================================================= */
+/* Reviews on this invoice that another invoice (not taken back) or the firm's billing before
+   the portal already covered. A flag for Jonna only: never stops a send or an approval. */
+function reviewsInvoicedBefore(C, iv) {
+  var out = [];
+  if (!C || !iv || !(iv.reviews || []).length) return out;
+  var prior = REVIEWS_BILLED_BEFORE[C.slug] || {};
+  (iv.reviews || []).forEach(function (r) {
+    if (!r || !r.key) return;
+    var other = (C.invoices || []).filter(function (x) {
+      return x && x.id !== iv.id && (x.state || 'submitted') !== 'takenback' &&
+        (x.reviews || []).some(function (y) { return y && y.key === r.key; });
+    })[0];
+    if (other) out.push({ org: r.org || '', program: r.program || '', kind: r.kind || '', where: 'on ' + (other.number || 'another invoice') });
+    else if (prior[r.key]) out.push({ org: r.org || '', program: r.program || '', kind: r.kind || '', where: 'billed ' + prior[r.key] + ', before Contractor HQ' });
+  });
+  return out;
+}
 function firmPaidPerReview(C) {
   return ((C && C.F && C.F.orders) || []).some(function (o) { return perReviewOrder(o); });
 }
@@ -11883,12 +11920,20 @@ function loadCompanyCore(slug) {
     var diff = Math.round((theirs - Number(held.total || 0)) * 100) / 100;
     var tag = C.slug + '|' + iv.id;
     var open = st === 'submitted' || st === 'question';
+    /* ⚠ ONE FLAG, NOT THREE (Jonna, 2 Dec 2026). A firm paid per review whose invoice has
+       no certifications recorded yet is not "a difference with no reason": it is one job,
+       record the certifications. So that is the only thing said, and the difference
+       against hours is not. Reviews invoiced before are flagged, and never stop anything. */
+    var toRecord = reviewsMissing(C, iv);
+    var again = reviewsInvoicedBefore(C, iv);
 
     return '<div class="row"><div class="row-h">' +
       '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>' +
       '<span class="rt">' + esc(C.F.company) + ' · ' + esc(iv.number || 'no number') + '</span>' +
-      (diff ? '<span class="pill bad">Does Not Match</span>'
+      (toRecord && open ? '<span class="pill warn">Certifications to Record</span>'
+        : diff ? '<span class="pill bad">Does Not Match</span>'
             : '<span class="pill ' + s.tone + '">' + esc(s.label) + '</span>') +
+      (again.length ? '<span class="pill warn">Invoiced Before</span>' : '') +
       '<span class="rs num">' + money(theirs) + '</span>' +
       '</div><div class="row-b">' +
       '<div class="fields">' +
@@ -11896,14 +11941,21 @@ function loadCompanyCore(slug) {
       fld('Invoice Number', iv.number || '—', 1) +
       fld('Period', H.periodLabel(iv.period), 1) +
       fld('Their Invoice', money(theirs), 1) +
-      fld('Time MISMO Holds', money(held.total), 1) +
+      fld(firmPaidPerReview(C) ? 'Reviews Recorded' : 'Time MISMO Holds', money(held.total), 1) +
       fld('Difference', diff ? money(diff) : 'None', 1) +
       fld('Submitted', (iv.submittedBy ? iv.submittedBy + ' · ' : '') + stamp(iv.submittedAt), 1) +
       fld('State', s.label, 1) +
       '</div>' +
-      (diff
+      (again.length
+        ? '<div class="note"><b>' + (again.length === 1 ? 'One certification on this invoice was' : again.length + ' certifications on this invoice were') +
+          ' invoiced before:</b> ' + again.map(function (a) { return esc(a.org + ' ' + a.program + ' ' + reviewKindLabel(a.kind)) + ' (' + esc(a.where) + ')'; }).join('; ') +
+          '. Check it is not being paid twice before approving.</div>'
+        : '') +
+      (toRecord
+        ? (iv.note ? '<div class="note"><b>They said:</b> ' + esc(iv.note) + '</div>' : '')
+        : diff
         ? '<div class="note"><b>This invoice is ' + money(Math.abs(diff)) +
-          (diff > 0 ? ' more' : ' less') + ' than the time MISMO holds for ' +
+          (diff > 0 ? ' more' : ' less') + ' than the ' + (firmPaidPerReview(C) ? 'reviews recorded' : 'time MISMO holds') + ' for ' +
           esc(H.periodLabel(iv.period)) + '.</b> ' +
           (iv.note ? 'They said: ' + esc(iv.note)
                    : '<b>They gave no reason.</b> That is worth asking about before approving.') +
@@ -11918,11 +11970,10 @@ function loadCompanyCore(slug) {
           'so ' + (held.notApproved === 1 ? 'it is' : 'they are') + ' not in the figure above.</div>'
         : '') +
       reviewsTable(iv.reviews, C) +
-      (reviewsMissing(C, iv)
-        ? '<div class="note"><b>No certifications are recorded on this invoice.</b> It charges ' +
-          money(Number(iv.total || 0) - invoiceHoursTotal(iv)) + ' more than its hours, which is ' +
-          'certification work. Tick the certifications listed on their PDF below' +
-          (open ? ' before approving it.' : '.') + '</div>'
+      (toRecord
+        ? '<div class="note"><b>Record the certifications on their PDF below</b> (open it with ' +
+          'Open Their Invoice PDF), so the Certification Management System knows they are billed. ' +
+          'That is all this needs' + (open ? ' before approving it.' : '.') + '</div>'
         : '') +
       reviewsEditor(C, iv) +
       '<h4 class="subh">What They Billed</h4>' +

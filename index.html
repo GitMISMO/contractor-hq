@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261202a">
+<meta name="so-version" content="20261202b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -5218,6 +5218,24 @@ window.H = (function () {
      the message can never disagree about whether this can be sent. */
   function invoiceOutcome(exp, checks, up) {
     var stops = invoiceStops(checks);
+    /* ⚠ JONNA, 2 DEC 2026: "just let her submit and I'll figure out the rest later."
+       A firm paid per review can send its invoice as soon as its PDF and total are in,
+       whatever is or is not ticked. Jonna checks it when she approves it, and records
+       the reviews it covers there. */
+    if (exp && exp.reviewsOnly && up && up.file && !up.tooBig) {
+      if (up.total == null || up.total === '') {
+        return { key: 'ready', label: 'Ready to Send', tone: '', can: true, diff: null,
+          say: 'Send it when you are ready. Put the total in if you can, and name the reviews it covers ' +
+            'in the note if they are not ticked above. MISMO checks it when it approves it.' };
+      }
+      var d0 = Math.round((Number(up.total) - exp.total) * 100) / 100;
+      var same = Math.abs(d0) < 0.005;
+      return { key: same ? 'matches' : 'ready', label: same ? 'It Matches' : 'Ready to Send',
+        tone: same ? 'good' : '', can: true, diff: same ? 0 : d0,
+        say: same ? 'Every figure agrees. Nothing to explain.'
+          : 'Send it when you are ready. If the reviews it covers are not ticked above, name them in ' +
+            'the note (company, certification, initial or renewal). MISMO checks them when it approves it.' };
+    }
     /* Nothing to bill yet is not a fault, and should not read like one (Falcon, 1 Dec 2026). */
     if (stops.length && stops.every(function (c) { return c.key === 'nothing'; })) {
       return { key: 'nothing', label: 'Nothing to Invoice Yet', tone: '', can: false,
@@ -9110,6 +9128,15 @@ function loadCompanyCore(slug) {
     try { if (INV.rvFor) sessionStorage.removeItem(INV.rvFor); } catch (e) {}
     INV.rvFor = null;
   }
+  /* ⚠ ONE ANSWER (Falcon, 2 Dec 2026). The screen, the answer that updates as you type
+     and the Submit button each worked out the invoice separately; only the first knew
+     the reviews could not be read, so the other two still said "nothing to invoice" and
+     Maria could not send. All three come from here now. */
+  function invoiceExp(C, files, period, invoices) {
+    var e = expectedInvoice(C.F, files, period, reviewsPicked(C, invoices));
+    e.reviewsUnread = !!(C.reviewsWanted && (C.reviewsError || !C.reviewsFile));
+    return e;
+  }
   function invoicesSection(C, files, invoices, period) {
     var F = C.F;
     INV.list = invoices || [];
@@ -9132,12 +9159,12 @@ function loadCompanyCore(slug) {
         sentInvoices(C, invoices);
     }
 
-    var exp = expectedInvoice(F, files, period, reviewsPicked(C, invoices));
+    var exp = invoiceExp(C, files, period, invoices);
     /* ⚠ Reviews that could not be read must never stop the invoice (Falcon, 2 Dec 2026).
        Maria's sign-in has no Assessor Portal key, so her list was empty, nothing could
        be ticked, and "nothing to invoice" stopped her for two days. The screen already
        told her to put the reviews on her invoice and say so in the note: now she can. */
-    exp.reviewsUnread = !!(C.reviewsWanted && (C.reviewsError || !C.reviewsFile));
+    /* (set in invoiceExp, so the screen, the live answer and the Submit button agree) */
     var checks = invoiceChecks(F, files, period, exp, invoices);
     var out = invoiceOutcome(exp, checks, INV.up);
     var due = H.dueState(period, new Date());
@@ -9252,9 +9279,9 @@ function loadCompanyCore(slug) {
       '<span class="fineprint">' +
       (up.readTotal ? 'Read from the PDF. Not right? Type over it.' : '') + '</span></div>' +
       '</div>' +
-      (out.key === 'note'
-        ? '<div class="f"><label>What the Difference Is</label>' +
-          '<input type="text" id="inv-note" placeholder="An expense, an adjustment, a credit" ' +
+      (out.key === 'note' || (exp.reviewsOnly && INV.up && INV.up.file)
+        ? '<div class="f"><label>' + (exp.reviewsOnly ? 'A Note for MISMO' : 'What the Difference Is') + '</label>' +
+          '<input type="text" id="inv-note" placeholder="' + (exp.reviewsOnly ? 'The reviews this covers, if not ticked above' : 'An expense, an adjustment, a credit') + '" ' +
           'value="' + esc(up.note || '') + '"></div>'
         : '');
 
@@ -9551,7 +9578,7 @@ function loadCompanyCore(slug) {
        would be restated against hours alone and read as a difference. */
     function restate() {
       keepFields();
-      var exp = expectedInvoice(C.F, files, period, reviewsPicked(C, invoices));
+      var exp = invoiceExp(C, files, period, invoices);
       var out = invoiceOutcome(exp, invoiceChecks(C.F, files, period, exp, invoices), INV.up);
       var box = document.getElementById('inv-outcome');
       if (box) {
@@ -9787,6 +9814,11 @@ function loadCompanyCore(slug) {
     if (go) go.addEventListener('click', function () {
       keepFields();
       var up = INV.up || {};
+      /* Jonna, 2 Dec 2026: nothing stops a firm paid per review sending its invoice. With no
+         number typed, the PDF's own file name stands in for it. */
+      if (!up.number && C.F && (C.F.orders || []).some(function (o) { return perReviewOrder(o); }) && up.name) {
+        up.number = String(up.name).replace(/\.pdf$/i, '').slice(0, 40);
+      }
       if (!up.number) { toast('The invoice number is needed \u2014 it is what MISMO quotes back.', 'warn'); return; }
       /* ⚠ Two invoices with one number is how something gets paid twice. */
       if (numberUsed(invoices, up.number)) {
@@ -9794,7 +9826,7 @@ function loadCompanyCore(slug) {
           'how something gets paid twice \u2014 use the number on this one.', 'warn');
         return;
       }
-      var exp = expectedInvoice(C.F, files, period, reviewsPicked(C, invoices));
+      var exp = invoiceExp(C, files, period, invoices);
       var out = invoiceOutcome(exp, invoiceChecks(C.F, files, period, exp, invoices), up);
       if (!out.can) { toast(out.label, 'warn'); return; }
 

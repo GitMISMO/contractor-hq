@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-12-02
 
+- A firm paid per review can always send its invoice as soon as its PDF is attached, ticked reviews, total or note or not; with no number typed, the file name stands in (Jonna: "just let her submit"). Fixes 20261202a, where the screen said Falcon could send but the live answer and the Submit button still said nothing to invoice. A note box for MISMO is there for naming the reviews [20261202b]
 - Invoicing reviews: a sign-in that cannot read the firm's reviews (no Assessor Portal key) can now send its invoice. The reviews go on the PDF and are named in the note, and MISMO records them when it approves. Before, the empty list meant nothing could be ticked and the invoice was stopped (Falcon) [20261202a]
 
 ## 2026-12-01

@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261202c">
+<meta name="so-version" content="20261203a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -5493,25 +5493,6 @@ function reviewsInProgress(C, invoices) {
       orderId: o ? o.id : null, subject: o ? (o.subject || '') : '' };
   }).sort(function (a, b) { return (Number(a.row) || 0) - (Number(b.row) || 0); });
 }
-/* Reviews already on an invoice (or billed before the portal). Jonna, 2 Dec 2026: the firm
-   can still put one on an invoice; MISMO gets a flag, and nothing stops the send. */
-function reviewsInvoicedAlready(C, invoices) {
-  var file = C && C.reviewsFile;
-  if (!file || !Array.isArray(file.engagements)) return [];
-  var billed = reviewsBilled(invoices);
-  var prior = REVIEWS_BILLED_BEFORE[C.slug] || {};
-  return file.engagements.filter(function (e) {
-    return e && (billed[reviewKey(e)] || prior[reviewKey(e)]);
-  }).map(function (e) {
-    var k = reviewKey(e), iv = billed[k];
-    var fee = (e.assessorFee == null || e.assessorFee === '') ? null : Number(e.assessorFee);
-    return { key: k, row: e.row, org: e.org || '', program: e.program || '', product: e.product || '',
-      kind: e.kind || '', renewalNumber: e.renewalNumber == null ? null : e.renewalNumber,
-      state: e.state || '', stateLabel: e.stateLabel || e.state || '', inProgress: true, again: true,
-      againOn: iv ? (iv.number || 'an earlier invoice') : 'before Contractor HQ',
-      fee: (fee == null || !isFinite(fee)) ? null : fee, orderId: null, subject: '' };
-  }).sort(function (a, b) { return (Number(a.row) || 0) - (Number(b.row) || 0); });
-}
 /* The ones on this invoice: every finished review is ticked until somebody
    unticks it, because the portal already knows what should be billed. An
    unticked one stays on the list for the next invoice. A review still in
@@ -5519,8 +5500,7 @@ function reviewsInvoicedAlready(C, invoices) {
 function reviewsPicked(C, invoices) {
   var off = INV.reviewsOff || {}, on = INV.reviewsOn || {};
   return reviewsOpen(C, invoices).filter(function (r) { return !off[r.key]; })
-    .concat(reviewsInProgress(C, invoices).filter(function (r) { return on[r.key]; }))
-    .concat(reviewsInvoicedAlready(C, invoices).filter(function (r) { return on[r.key]; }));
+    .concat(reviewsInProgress(C, invoices).filter(function (r) { return on[r.key]; }));
 }
 /* Read the firm's engagements onto C. Only for a company that has per-review
    orders, only on the full key, and only if this sign-in holds the firm's
@@ -5565,7 +5545,11 @@ function reviewsBlock(C, open, exp) {
     return head + '<div class="note"><b>Your finished certification reviews could not be ' +
       'listed.</b> ' + esc(C.reviewsError) + '</div>';
   }
-  var prog = reviewsInProgress(C, INV.list || []).concat(reviewsInvoicedAlready(C, INV.list || []));
+  /* ⚠ Jonna, 3 Dec 2026: a review already invoiced is NEVER offered again on the firm's
+     list (Actualize saw FundingShield, invoiced in June, come back). Only reviews not
+     yet invoiced are listed. If a firm bills one twice anyway, MISMO gets the Invoiced
+     Before flag when it approves; nothing on the firm's side changes. */
+  var prog = reviewsInProgress(C, INV.list || []);
   if (!open.length && !prog.length) {
     return head + '<p class="empty">Every certification review of yours has been invoiced. ' +
       'A new one appears here as soon as MISMO starts it.</p>';

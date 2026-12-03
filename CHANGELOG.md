@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-12-03
 
+- Nothing stops an hourly firm sending its invoice (Jonna: "NO issues"). The note box is always on the screen: typing a total that differed from the hours turned the answer to Needs a Note with no box to write it in, so Submit could never come on (the expense invoice had the same fault, also fixed). Going over a service order's maximum fee no longer stops the invoice (Phoenix could not send November: FY 2027 AI Governance Support at $16,087.50 of $15,000.00); the firm is told it can still send, and MISMO's Invoices screen flags the invoice Over Maximum Fee with the order and amounts. View As no longer carries one company's PDF, number and total onto the next company's screen [20261203b]
 - A certification review already invoiced is never offered again on a firm's invoice list (Actualize saw FundingShield, invoiced in June, come back after 20261202c). Only reviews not yet invoiced are listed; MISMO still gets the Invoiced Before flag if one is billed twice [20261203a]
 
 ## 2026-12-02

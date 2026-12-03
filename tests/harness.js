@@ -26,7 +26,8 @@ const USERS = {
   riley: { name: S.reviewer.name, email: S.reviewer.email, access: { 'team-hq': 'staff' } }
 };
 let SHA = 1;
-function mkStore() { return { S: FX.seed(), sha: {}, head: {}, log: [] }; }
+/* A deep copy, so a check that changes the made-up data never leaks into the next one. */
+function mkStore() { return { S: JSON.parse(JSON.stringify(FX.seed())), sha: {}, head: {}, log: [] }; }
 const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 
 /* The page's own relay settings name the real companies; during the checks they name the

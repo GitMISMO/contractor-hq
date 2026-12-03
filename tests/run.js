@@ -1331,6 +1331,41 @@ function tracked(dir) {
     noErrors(s.errs); await s.close();
   });
 
+  await check('An hourly firm can always send: a note box for a different total, and over the maximum is a flag', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf("key: 'overMax', order: l.order, sofar") < 0) return;
+    const store = mkStore();
+    store.S['so-northwind|orders/northwind.json'].orders.forEach(x => { x.maximumFee = 1; });
+    /* Ten hours in November on the first order, which takes it over its (tiny) maximum. */
+    store.S['so-northwind|hours/casey-c-fy2027.json'] = { person: 'Casey Contractor', slug: 'casey-c',
+      fiscalYear: 'FY 2027', expenses: [],
+      weeks: [{ weekEnding: '11/13/26', state: 'submitted', submittedAt: '2026-11-13T12:00:00Z', rows: { n1: { hours: 10 } } }] };
+    const s = await open(opts({ who: 'sam', store }));
+    const p = s.page;
+    await wait(s, 3000); await nav(p, 'My Invoices');
+    await p.waitForFunction(() => /HOURS MISMO HAS ON RECORD/i.test((document.querySelector('.psec.current') || {}).innerText || ''), null, { timeout: 8000 }).catch(() => {});
+    await wait(s, 500);
+    const txt = await p.evaluate(() => document.querySelector('.psec.current').innerText);
+    expect(/You can still send this invoice/.test(txt), 'going over the maximum fee does not say the invoice can still go: ' + txt.slice(0, 600).replace(/\s+/g, ' '));
+    expect(!/Cannot Be Submitted/.test(txt), 'going over the maximum fee still stops the invoice');
+    await p.setInputFiles('#inv-file', path.join(__dirname, 'sample-invoice.pdf')); await wait(s, 2500);
+    await p.fill('#inv-num', 'TEST-HR-1'); await p.fill('#inv-total', '1.23'); await wait(s, 400);
+    expect(await p.evaluate(() => !!document.getElementById('inv-note')), 'a different total gives no box to write the note in');
+    expect(await p.evaluate(() => document.getElementById('inv-go').disabled), 'a different total with no note can be sent');
+    await p.fill('#inv-note', 'An agreed adjustment'); await wait(s, 400);
+    expect(!(await p.evaluate(() => document.getElementById('inv-go').disabled)), 'Submit stays off after the note is written');
+    await p.click('#inv-go'); await wait(s, 3000);
+    const ivs = ((store.S['so-northwind|invoices/northwind.json'] || {}).invoices || []);
+    const iv = ivs.filter(x => x.number === 'TEST-HR-1')[0];
+    expect(iv, 'the invoice was not sent: ' + JSON.stringify(ivs.map(x => x.number)));
+    expect(iv && (iv.overMax || []).length > 0, 'the invoice does not record the order it takes over its maximum');
+    noErrors(s.errs); await s.close();
+    const a = await open(opts({ who: 'admin', store }));
+    await wait(a, 4000); await nav(a.page, 'Invoices'); await wait(a, 800);
+    const at = await a.page.evaluate(() => document.querySelector('.psec.current').innerText);
+    expect(/Over Maximum Fee/i.test(at), 'Jonna is not flagged that the invoice goes over a maximum fee');
+    noErrors(a.errs); await a.close();
+  });
+
   await check('Staff: one Service Orders page with every order, past years read only', async () => {
     if (!hasPast) return;
     const s = await open(opts({ who: 'admin' }));

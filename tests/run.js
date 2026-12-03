@@ -1266,6 +1266,8 @@ function tracked(dir) {
     vm.runInNewContext('INV.list = ' + JSON.stringify(invoices), ctx);
     const html = P.block(Object.assign({ reviewsWanted: true }, C), P.open(C, invoices), { reviewsTotal: 6000 });
     expect(/data-inv-rv-on="602\|renewal\|1"/.test(html) && !/data-inv-rv-on="602\|renewal\|1" checked/.test(html), 'an in-progress review should be listed, unticked');
+    // 3 Dec 2026 (Jonna): a review already invoiced is never offered again; MISMO's Invoiced Before flag stays
+    expect(!/data-inv-rv-on="604\|renewal\|3"/.test(html), 'a review already invoiced must never be offered again (FundingShield)');
     if (src.indexOf('function reviewsInvoicedAlready') >= 0) {
       // 20261202c (Jonna, 2 Dec 2026): one invoiced before can still go on an invoice, unticked, marked, and flagged to MISMO
       expect(/in progress/.test(html) && /data-inv-rv-on="604\|renewal\|3"(?! checked)/.test(html) && /invoiced already/.test(html), 'an invoiced review should be offered again, unticked and marked');

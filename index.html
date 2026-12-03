@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261203a">
+<meta name="so-version" content="20261203b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -5351,10 +5351,14 @@ window.H = (function () {
       var sofar = (already[l.order.id] || 0) + l.amount;
       var pct = max ? (100 * sofar / max) : 0;
       if (sofar > max + 0.009) {
-        out.push({ stop: true, key: 'overMax', order: l.order,
-          say: esc(l.order.subject) + ' would go over its maximum fee \u2014 ' + money(sofar) +
-               ' against a maximum of ' + money(max) + '. A revised order has to be raised before ' +
-               'this can be invoiced.' });
+        /* ⚠ JONNA, 3 DEC 2026: "they will be able to submit their invoice with NO issues."
+           Going over an order's maximum used to STOP the invoice, and Phoenix could not send
+           November. It is MISMO's to sort out with a revised order, so it is said, the invoice
+           still goes, and it is flagged to Jonna on her Invoices screen. */
+        out.push({ stop: false, key: 'overMax', order: l.order, sofar: sofar, max: max,
+          say: esc(l.order.subject) + ' goes over its maximum fee \u2014 ' + money(sofar) +
+               ' against a maximum of ' + money(max) + '. <b>You can still send this invoice.</b> ' +
+               'MISMO is told and sorts out the order.' });
       } else if (pct > 85) {
         out.push({ stop: false, key: 'nearMax', order: l.order,
           say: esc(l.order.subject) + ' is at ' + pct.toFixed(0) + '% of its maximum fee after ' +
@@ -9161,6 +9165,10 @@ function loadCompanyCore(slug) {
   function invoicesSection(C, files, invoices, period) {
     var F = C.F;
     INV.list = invoices || [];
+    /* ⚠ What was typed belongs to ONE company and month. Switching company in View As
+       carried the last company's PDF, number and total onto the next one's screen. */
+    var upFor = (C && C.slug) + '|' + (period || '');
+    if (INV.upFor !== upFor) { INV.up = null; INV.claimUp = null; INV.upFor = upFor; }
     INV.period = period;
     if (period) rvTicksLoad(C, period);
   var rvWaiting = reviewsOpen(C, invoices);
@@ -9300,11 +9308,14 @@ function loadCompanyCore(slug) {
       '<span class="fineprint">' +
       (up.readTotal ? 'Read from the PDF. Not right? Type over it.' : '') + '</span></div>' +
       '</div>' +
-      (out.key === 'note' || (exp.reviewsOnly && INV.up && INV.up.file)
-        ? '<div class="f"><label>' + (exp.reviewsOnly ? 'A Note for MISMO' : 'What the Difference Is') + '</label>' +
-          '<input type="text" id="inv-note" placeholder="' + (exp.reviewsOnly ? 'The reviews this covers, if not ticked above' : 'An expense, an adjustment, a credit') + '" ' +
-          'value="' + esc(up.note || '') + '"></div>'
-        : '');
+      /* ⚠ ALWAYS ON THE SCREEN (3 Dec 2026). It used to appear only when the screen was
+         drawn already needing a note. Typing a total that differed turned the answer to
+         "Needs a Note" with NO box to write it in, so Submit could never come on. */
+      '<div class="f"><label>A Note for MISMO</label>' +
+        '<input type="text" id="inv-note" aria-label="A Note for MISMO" placeholder="' +
+        (exp.reviewsOnly ? 'The reviews this covers, if not ticked above'
+          : 'Only if your total is different: an expense, an adjustment, a credit') + '" ' +
+        'value="' + esc(up.note || '') + '"></div>';
 
     /* ⚠ Carries an id so typing in a field can UPDATE it rather than
        rebuilding the page around it. See restate() in wireInvoices. */
@@ -9405,10 +9416,10 @@ function loadCompanyCore(slug) {
       '<div class="f"><label>Total on Your Invoice</label><input type="number" step="0.01" ' +
       'data-clm-total="' + i + '" value="' + esc(up.total == null ? '' : up.total) + '"></div>' +
       '</div>' +
-      (out.key === 'note'
-        ? '<div class="f"><label>What the Difference Is</label><input type="text" ' +
-          'data-clm-note="' + i + '" value="' + esc(up.note || '') + '"></div>'
-        : '') +
+      /* Always there, for the same reason as the hours invoice's note (3 Dec 2026). */
+      '<div class="f"><label>A Note for MISMO</label><input type="text" ' +
+        'aria-label="A Note for MISMO" placeholder="Only if your total is different from the report" ' +
+        'data-clm-note="' + i + '" value="' + esc(up.note || '') + '"></div>' +
       '<div class="note ' + (out.tone || '') + '" id="clm-outcome"><b>' + esc(out.label) +
         '.</b> ' + out.say + '</div>' +
       '<div class="onebar"><button class="gobtn" type="button" data-clm-go="' + i + '"' +
@@ -9848,8 +9859,12 @@ function loadCompanyCore(slug) {
         return;
       }
       var exp = invoiceExp(C, files, period, invoices);
-      var out = invoiceOutcome(exp, invoiceChecks(C.F, files, period, exp, invoices), up);
+      var ckAll = invoiceChecks(C.F, files, period, exp, invoices);
+      var out = invoiceOutcome(exp, ckAll, up);
       if (!out.can) { toast(out.label, 'warn'); return; }
+      var overMax = ckAll.filter(function (c) { return c.key === 'overMax'; }).map(function (c) {
+        return { orderId: c.order.id, subject: c.order.subject, sofar: c.sofar, max: c.max };
+      });
 
       go.disabled = true; go.textContent = 'Sending\u2026';
       var at = new Date().toISOString();
@@ -9879,6 +9894,8 @@ function loadCompanyCore(slug) {
                 orderId: r.orderId, subject: r.subject };
             }),
             reviewsTotal: exp.reviewsTotal || 0,
+            /* Orders this invoice takes over their maximum fee: a flag for Jonna, never a stop. */
+            overMax: overMax,
             /* ⚠ The firm is paid per review but its certifications could not be
                read, so none could be recorded. MISMO records them before approving. */
             reviewsUnread: firmPaidPerReview(C) && !(C.reviewsFile && Array.isArray(C.reviewsFile.engagements)),
@@ -11918,6 +11935,7 @@ function loadCompanyCore(slug) {
         : diff ? '<span class="pill bad">Does Not Match</span>'
             : '<span class="pill ' + s.tone + '">' + esc(s.label) + '</span>') +
       (again.length ? '<span class="pill warn">Invoiced Before</span>' : '') +
+      ((iv.overMax || []).length ? '<span class="pill warn">Over Maximum Fee</span>' : '') +
       '<span class="rs num">' + money(theirs) + '</span>' +
       '</div><div class="row-b">' +
       '<div class="fields">' +
@@ -11927,6 +11945,9 @@ function loadCompanyCore(slug) {
       fld('Their Invoice', money(theirs), 1) +
       fld(firmPaidPerReview(C) ? 'Reviews Recorded' : 'Time MISMO Holds', money(held.total), 1) +
       fld('Difference', diff ? money(diff) : 'None', 1) +
+      ((iv.overMax || []).length ? fld('Over Maximum Fee', (iv.overMax || []).map(function (m) {
+        return m.subject + ' (' + money(m.sofar) + ' of ' + money(m.max) + ')';
+      }).join('; ')) : '') +
       fld('Submitted', (iv.submittedBy ? iv.submittedBy + ' · ' : '') + stamp(iv.submittedAt), 1) +
       fld('State', s.label, 1) +
       '</div>' +

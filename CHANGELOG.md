@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-03
+
+- A certification review already invoiced is never offered again on a firm's invoice list (Actualize saw FundingShield, invoiced in June, come back after 20261202c). Only reviews not yet invoiced are listed; MISMO still gets the Invoiced Before flag if one is billed twice [20261203a]
+
 ## 2026-12-02
 
 - Invoicing reviews made simple (Jonna): a review not yet invoiced can be invoiced, finished or not; one already invoiced can still go on an invoice, and MISMO sees an Invoiced Before flag (it never stops the send or the approval). On MISMO's side, an invoice from a firm paid per review with no certifications recorded shows one thing, Certifications to Record, instead of Does Not Match and They Gave No Reason as well [20261202c]

@@ -7,7 +7,7 @@
 # Makes releases/<new>/ from the version named (or the one in LIVE), stamps the new
 # version into index.html, and rebuilds review.html from it. Then edit the files in
 # releases/<new>/, run `npm test`, upload, and try the Test Copy at
-#   https://resources.mismo.org/service-orders/releases/<new>/
+#   https://resources.mismo.org/contractor-hq/releases/<new>/
 # before Jonna runs Actions > Publish a Version.
 set -euo pipefail
 cd "$(dirname "$0")/.."

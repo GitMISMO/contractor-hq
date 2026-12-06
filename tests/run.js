@@ -12,7 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { chromium } = require('playwright');
-const { open, mkStore, FX, ROOT } = require('./harness');
+const H = require('./harness');
+const { open, mkStore, FX, ROOT } = H;
 
 /* ------------------------------------------------------------------ what to check */
 const argv = process.argv.slice(2);
@@ -1000,7 +1001,7 @@ function tracked(dir) {
     // The email flow late: due over three hours and still unsent is a Problem on System Health, not a toast.
     const store = mkStore();
     store.S['so-northwind|notify/northwind.json'] = { notices: [{ kind: 'order-sent-to-company', company: 'Northwind Facilitation',
-      title: 'Sample', to: 'pat@northwind.test', raisedOn: new Date(Date.now() - 5 * 3600000).toISOString(), sent: false, sentOn: null }] };
+      title: 'Sample', to: 'pat@northwind.test', raisedOn: new Date(new Date(H.TEST_NOW).getTime() - 5 * 3600000).toISOString(), sent: false, sentOn: null }] };
     const s = await open(opts({ who: 'admin', store }));
     await wait(s, 3500);
     const out = await s.page.evaluate(() => ({
@@ -1015,6 +1016,28 @@ function tracked(dir) {
     expect(!out.section, 'System Health showed for an admin who is not Jonna');
     expect(!out.railCount, 'System Health has a count in the left menu');
     noErrors(s.errs); await s.close();
+  });
+
+  /* CN-291 (Dec 6, 2026): storage watch. A file over 70% of the relay's 1 MB limit (716,800 bytes)
+     is a Problem on System Health naming the file and its size, never a pop-up. */
+  await check('A file near the relay\'s 1 MB limit shows on System Health', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('STORAGE_LIMIT') < 0) return;   // versions before 20261206b
+    const store = mkStore();
+    store.S['so-northwind|signatures/northwind.json'].padding = 'x'.repeat(720000);
+    const s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500);
+    const out = await s.page.evaluate(() => ({ list: window.MISMO_RELAY.healthList(), toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent) }));
+    const hit = out.list.filter(h => /^storage:/.test(h.id));
+    expect(hit.length === 1 && hit[0].level === 'Problem' && /signatures\/northwind\.json/.test(hit[0].what) && /KB/.test(hit[0].what) && hit[0].fix,
+      'the large file is not one Problem on System Health naming it and its size: ' + JSON.stringify(out.list));
+    expect(!out.toasts.length, 'a pop-up showed: ' + JSON.stringify(out.toasts));
+    noErrors(s.errs); await s.close();
+    // A normal-sized day has no storage line.
+    const s2 = await open(opts({ who: 'admin' }));
+    await wait(s2, 3500);
+    const l2 = await s2.page.evaluate(() => window.MISMO_RELAY.healthList());
+    expect(!l2.some(h => /^storage:/.test(h.id)), 'a storage line showed for normal-sized files: ' + JSON.stringify(l2));
+    noErrors(s2.errs); await s2.close();
   });
 
   await check('A new order goes requester › Jonna › VP › company › President, with reminders', async () => {

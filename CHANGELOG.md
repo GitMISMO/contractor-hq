@@ -6,6 +6,8 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-12-06
 
+- Jonna's System Health line now names any data file over 700 KB (70% of the relay's 1 MB limit for one file) with its size, and a weekly Storage Watch in each company's data repository fails on the same files so the Failure Watcher hears of it. Two lines that said Perry runs the relay now say Jonna (CN-291, CN-262) [20261206b]
+- The checks never use the real date: the page starts on a set day in the made-up year, proved with the clock at a month end and on Dec 31 (CN-291) [20261206b]
 - Easier to read and to use without a mouse (CN-226, the accessibility scan): small grey, amber and green text and the left menu's group names are a shade darker (lighter in dark mode) so they meet the contrast standard; every menu and box on Hours Remaining and New Service Order now says what it is to a screen reader; the Snap a Receipt and invoice drop zones no longer hold a button inside a button. The checks now scan every page for accessibility problems and fail on any [20261206a]
 - DATA-INVENTORY.md lists the personal data Contractor HQ holds, where, what counts as activity, how long it is kept, and how many people the 5-year rule would clear now (none). No data changed (CN-226)
 

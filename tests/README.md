@@ -10,7 +10,7 @@ checks another; `node tests/run.js "sign-in"` runs only the checks whose name co
   email addresses. This repository is public, so never put real names, figures or contacts here.
 - `shared-session.js` is a copy of the live shared sign-in (`/assets/session.js`, GitMISMO.github.io), so the checks sign in,
   send codes and reset passwords through the same screen people see (Contractor HQ uses it from 20261122j). Refresh the
-  copy when Perry changes the live one. `session-stub.js` is the older stand-in, no longer used.
+  copy when the live one changes. `session-stub.js` is the older stand-in, no longer used.
 - The accessibility check runs axe-core (`node_modules/axe-core`, installed by `npm install`) inside each page and
   fails on any WCAG 2.1 A or AA problem (CN-226).
 - `run.js` holds the checks. When you add a feature, add a check for it here.

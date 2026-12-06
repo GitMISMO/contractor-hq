@@ -25,6 +25,9 @@ const USERS = {
   caseyViewed: { name: 'Casey Contractor', email: 'casey@northwind.test', access: { 'so-northwind-hours': 'staff' }, viewAs: { by: S.admin.email } },
   riley: { name: S.reviewer.name, email: S.reviewer.email, access: { 'team-hq': 'staff' } }
 };
+/* The day the checks stand on (CN-291): inside the made-up FY 2027, after the split-month weeks
+   began, and never the real date. */
+const TEST_NOW = '2026-12-08T10:00:00';
 let SHA = 1;
 /* A deep copy, so a check that changes the made-up data never leaks into the next one. */
 function mkStore() { return { S: JSON.parse(JSON.stringify(FX.seed())), sha: {}, head: {}, log: [] }; }
@@ -81,8 +84,19 @@ async function open(opts) {
     return route.abort();   // nothing else outside is reached during the checks
   });
   // `now` stands the page on another day (for example '2026-11-30T15:00:00'), for date rules.
-  const t0 = opts.now ? new Date(opts.now).getTime() : Date.now();
+  // Without it the page still never sees the real date (CN-291, date-proof tests): its clock
+  // starts at TEST_NOW, a set day in the made-up fiscal year, and runs on from there, so the
+  // checks pass the same on any day, at a month end or on Dec 31.
+  const t0 = new Date(opts.now || TEST_NOW).getTime();
+  store.shift = t0 - Date.now();   // the pretend relay's times follow the page's clock
   if (opts.now) await page.clock.setFixedTime(new Date(opts.now));
+  else await ctx.addInitScript(([start]) => {
+    const D = Date, began = D.now();
+    const now = () => start + (D.now() - began);
+    function F(...a) { if (!new.target) return new D(now()).toString(); return a.length ? new D(...a) : new D(now()); }
+    F.prototype = D.prototype; F.now = now; F.parse = D.parse; F.UTC = D.UTC;
+    Object.setPrototypeOf(F, D); globalThis.Date = F;
+  }, [t0]);
   const sess = { token: 't', name: u.name, email: u.email, access: u.access, expiresAt: new Date(t0 + 8 * 3600e3).toISOString() };
   if (u.viewAs) sess.viewAs = Object.assign({ until: sess.expiresAt }, u.viewAs);
   if (!opts.noSession) {
@@ -119,7 +133,7 @@ function relay(route, req, url, u, store) {
       store.tickets = (store.tickets || 0) + 1;
       return json(200, { codeRequired: true, ticket: 'tk' + store.tickets });
     }
-    return json(200, { token: 't', name: u.name, email: u.email, access: u.access, expiresAt: new Date(Date.now() + 8 * 3600e3).toISOString() });
+    return json(200, { token: 't', name: u.name, email: u.email, access: u.access, expiresAt: new Date(Date.now() + (store.shift || 0) + 8 * 3600e3).toISOString() });
   }
   if (kind === 'auth' && rest === 'code') {
     const body = JSON.parse(req.postData() || '{}');
@@ -127,14 +141,14 @@ function relay(route, req, url, u, store) {
     if (body.ticket !== 'tk' + store.tickets) return json(400, { error: 'OLD_CODE', message: 'That code is from an older email. Use the newest one.' });
     if (body.code !== '123456') return json(401, { error: 'WRONG_CODE', message: 'That code is not right. One more wrong code locks the account.' });
     store.device = 'dev-' + store.tickets;
-    return json(200, { token: 't', device: store.device, name: u.name, email: u.email, access: u.access, expiresAt: new Date(Date.now() + 8 * 3600e3).toISOString() });
+    return json(200, { token: 't', device: store.device, name: u.name, email: u.email, access: u.access, expiresAt: new Date(Date.now() + (store.shift || 0) + 8 * 3600e3).toISOString() });
   }
   if (kind === 'auth' && rest === 'password') {
     const body = JSON.parse(req.postData() || '{}');
     if ((req.headers()['authorization'] || '') !== 'Bearer t') return json(401, { error: 'TOKEN_STALE' });
     if (body.current !== 'right') return json(400, { error: 'BAD_PASSWORD', problems: ['Your current password is not right.'] });
     store.pwChanged = body.password;
-    return json(200, { token: 't2', device: 'dev-pw', email: u.email, expiresAt: new Date(Date.now() + 8 * 3600e3).toISOString() });
+    return json(200, { token: 't2', device: 'dev-pw', email: u.email, expiresAt: new Date(Date.now() + (store.shift || 0) + 8 * 3600e3).toISOString() });
   }
   if (kind === 'auth' && rest === 'me') {
     if ((req.headers()['authorization'] || '') !== 'Bearer t') return json(401, { error: 'TOKEN_STALE' });
@@ -155,7 +169,7 @@ function relay(route, req, url, u, store) {
   // with 429 RATE_LIMITED, giving a reset time store.resetIn ms away (3 seconds unless set).
   if (m !== 'GET' && store.limited > 0 && !/head-probe/.test(req.postData() || '')) {
     store.limited--; store.limitedSaves = (store.limitedSaves || 0) + 1;
-    return json(429, { error: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.', resetAt: new Date(Date.now() + (store.resetIn || 3000)).toISOString() });
+    return json(429, { error: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.', resetAt: new Date(Date.now() + (store.shift || 0) + (store.resetIn || 3000)).toISOString() });
   }
   const key = proj + '|' + rest;
   if (kind === 'file' && m === 'GET') {
@@ -206,4 +220,4 @@ async function backJs() {
   return BACK;
 }
 
-module.exports = { open, mkStore, USERS, FX, ROOT };
+module.exports = { open, mkStore, USERS, FX, ROOT, TEST_NOW };

@@ -43,7 +43,7 @@ figures, a token or a password here. The checks look for keys and tokens on ever
 
 | File | What it is |
 | --- | --- |
-| `index.html` | The whole portal, one file (about 14,600 lines): styles, the relay module, every screen, Help. **Live copy only: never edit it by hand** (see Making a Change). |
+| `index.html` | The whole portal, one file (about 16,600 lines): styles, the relay module, every screen, Help. **Live copy only: never edit it by hand** (see Making a Change). |
 | `review.html` | The staff review page for new orders. **Built, not hand-edited**: `python3 tools/make_review.py releases/<v>/index.html releases/<v>/review.html` copies the theme, logo and version from `index.html`. Uses the shared sign-in (`/assets/session.js`) and Team HQ access, because every staff member has Team HQ and not every one has a company key. |
 | `expenses-app.js` | The Expenses phone app layer, loaded by `index.html`: the phone-only My Expenses screen (`?app=expenses`), the install tip, the camera/receipt reader (Tesseract, from cdn.jsdelivr.net, falling back to the relay's ask route), and the eight-hour stay-signed-in on a phone. |
 | `expenses.webmanifest`, `xp-icon-*.png` | What a phone needs to install the Expenses app on its home screen. |
@@ -60,7 +60,7 @@ figures, a token or a password here. The checks look for keys and tokens on ever
 ### The data
 
 - **Each company has its own private repository** `GitMISMO/so-<company>-data`, reached only through
-  Perry's **save relay** (`https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws`).
+  the shared **save relay**, which Jonna runs since Dec 2, 2026 (Perry before) (`https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws`).
   The relay keys are in `window.RELAY` near the top of `index.html`: a full key `so-<company>` and an
   hours-only key `so-<company>-hours` for each company, and `slugs` mapping each key to the
   company's file name (`phoenixteam`, `actualize`, `trex`, `falcon`, `trudigital`). **A new company is
@@ -132,8 +132,10 @@ Every MISMO tool reads and saves through the relay's one GitHub account and its 
   sent, and the check was flaky).
   `MISMO_RELAY.limited()` reports the pause. `review.html` does the same for its decisions
   (`tools/make_review.py`).
-- Contractor HQ has no GitHub jobs of its own that use a MISMOGH key (its workflows run the checks
-  and publish GitHub Pages with GitHub's own token).
+- Contractor HQ has no GitHub jobs that use a personal key (CN-291, Dec 6, 2026: checked). Its
+  workflows run the checks (`contents: read`) and publish (`contents: write`, `pages: write`) with
+  GitHub's own token, and the weekly Storage Watch in each `so-*-data` repository reads only its own
+  repository with that repository's own token (see Storage Watch).
 - The checks force a 429 (`store.limited` in `tests/harness.js`) and test that the change is kept,
   reads pause unsent, and the save lands once after.
 
@@ -155,6 +157,7 @@ everything else goes on **System Health**.
   `engagements/<slug>.json` not reading (Problem, other than 404, no access or the pause); and
   **the email flow**: an unsent notice due more than three hours ago means the hourly flow has stopped
   without failing (`flowHealth()` on the admin view's outbox), a Problem only this page can see.
+  And any file read or saved over 716,800 bytes (see Storage Watch).
 - **Messages about a person's own action stay**, calmly, without naming systems: "Your change is kept
   here and will save shortly", "This could not load just now. Try again in a few minutes", "This could
   not be saved just now. Nothing was lost". `review.html` (from `tools/make_review.py`) words its
@@ -162,7 +165,31 @@ everything else goes on **System Health**.
 - The check *Background problems go on System Health, not in pop-ups* fails on a toast or banner that
   names GitHub, the relay, a flow, a feed or a job.
 
-## Sign-In, Lockouts and View As
+## Storage Watch (CN-291)
+
+The relay refuses any file over 1 MB. Since Dec 6, 2026 (version 20261206b) every file is measured
+against 70% of that, **716,800 bytes**, in two places:
+
+- **The page**: `watchSize()` in the relay module checks every `read()`, `readRaw()` and every file
+  in a `commit()`. One over the line is a Problem on System Health (`storage:<key>|<path>`), naming
+  the file and its size in KB, never a pop-up. The check *A file near the relay's 1 MB limit shows on
+  System Health* tests it.
+- **Storage Watch** (`.github/workflows/storage-watch.yml` in each `so-*-data` repository: phoenix,
+  actualize, trex, falcon, trudigital, vianteye): Mondays about 6:41 AM Denver and by its Run button,
+  it lists every file's size with that repository's own `GITHUB_TOKEN` (`contents: read`; no personal
+  key, it changes nothing) and **fails** with an error naming each file over the line and its size,
+  so the Failure Watcher picks it up. It is weekly, not daily, because private repositories use
+  GitHub Actions minutes (they ran out on Dec 2, 2026); the page checks on every use in between. A new
+  company's data repository gets a copy of the same file.
+
+Sizes on Dec 6, 2026: the largest files are past-year PDFs (up to about 660 KB, loaded once, never
+written again) and `agreements/past/phoenixteam.json` (about 300 KB, also loaded once). The files that
+grow are `signatures/<slug>.json` (largest about 240 KB) and `notify/<slug>.json`. Hours files are
+already one per person per fiscal year. Rolling `signatures/` or `notify/` into one file per month
+is not done yet: `notify/` is read and written by the Send Notifications flow, so rolling it changes
+the flow (Jonna's decision), and `signatures/` is the record of every order's signing, read whole
+to show where each order stands. Storage Watch will flag either one long before it reaches 1 MB.
+
 ## Sign-In, Lockouts and View As
 
 - `index.html` has **its own sign-in** (not the shared `session.js`): `loginAny()` tries each key in
@@ -236,6 +263,14 @@ Every change is a saved version:
   element and the fix. So: every `<select>`/`<input>` needs a `<label for>` or an `aria-label` (a
   `<label>` that is only a sibling does not count); never put a button inside something with
   `role="button"` (a drop zone with buttons in it is `role="group"`); small text must reach 4.5:1.
+- **Never the real date** (CN-291, Dec 6, 2026): the page in every check starts on `TEST_NOW` in
+  `tests/harness.js` (Dec 8, 2026, inside the made-up FY 2027) and its clock runs on from there; a
+  check that needs another day passes `now`. Dates a check builds itself are worked out from
+  `TEST_NOW`, never from `Date.now()`. Proved by running the whole suite with the computer's clock
+  set to the last day of a month and to Dec 31 (`faketime '2027-02-28 12:00:00' npm test`,
+  `faketime '2027-12-31 12:00:00' npm test`); do that again after changing how dates are handled.
+  A clock past the site's certificate date makes the live `/assets/back.js` download fail, so for
+  those runs save it first and pass `MISMO_BACK=<that file>` (Dec 6, 2026: both runs passed).
 - **This repository is public: no real company names, people, amounts, rates or contacts in tests.**
 
 ## The Browser Tab Icon

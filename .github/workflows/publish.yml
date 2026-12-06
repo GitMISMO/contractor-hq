@@ -1,7 +1,7 @@
 # Publish a Version: makes a saved Service Orders version live, or rolls back to an earlier one.
 #
 # Every version is saved whole in releases/<version>/ and can be tried first as the Test Copy:
-#   https://resources.mismo.org/service-orders/releases/<version>/
+#   https://resources.mismo.org/contractor-hq/releases/<version>/
 # Then run this (Actions > Publish a Version > Run workflow) with the same version. It runs every
 # check against that version and only publishes if they all pass.
 # To roll back, run it again with the earlier version (LIVE says which one is live now).

@@ -57,6 +57,15 @@ async function nav(page, name) {
   await page.evaluate(n => { const b = [...document.querySelectorAll('#rail-nav button')].find(x => x.textContent.trim().startsWith(n)); if (b) b.click(); }, name);
   await page.waitForTimeout(500);
 }
+/* The accessibility scan (CN-226): axe-core, run inside the page. page.evaluate is not held to
+   the page's safety list, so nothing is added to it. */
+const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+async function axeScan(page) {
+  await page.evaluate(src => { if (!window.axe) (0, eval)(src); }, AXE);
+  const r = await page.evaluate(() => window.axe.run(document, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] }, resultTypes: ['violations'] }));
+  return r.violations;
+}
 function notices(store, slug) { return ((store.S['so-' + slug + '|notify/' + slug + '.json'] || {}).notices) || []; }
 function inlineScripts(html) {
   const out = []; const re = /<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/g; let m;
@@ -233,6 +242,51 @@ function tracked(dir) {
       await s.close();
     }
     expect(!broken.length, [...new Set(broken)].join('\n'));
+  });
+
+  /* CN-226 (orders-a11y, Dec 6, 2026): the accessibility scan. Every page each kind of person
+     sees, in light and dark, the phone Expenses app and the staff review page, is scanned with
+     axe-core (the WCAG 2.1 A and AA rules: labels and names, colour contrast, keyboard use such
+     as a button inside a button or a scrolling box you cannot reach). Any problem fails the run,
+     naming the page, the rule, the element and what to fix. */
+  await check('Accessibility: every page passes the automatic scan (labels, contrast, keyboard use)', async () => {
+    const bad = [];
+    const scan = async (s, where) => {
+      const r = await axeScan(s.page);
+      for (const v of r) for (const n of v.nodes) bad.push(where + ': ' + v.id + ' (' + v.help + ') at ' + n.target.join(' ') +
+        (n.failureSummary ? ' — ' + n.failureSummary.split('\n').slice(1).join(' ').trim().slice(0, 160) : ''));
+    };
+    for (const dark of [false, true]) {
+      for (const who of ['admin', 'vp', 'president', 'sam', 'casey']) {
+        const s = await open(opts({ who, dark }));
+        await wait(s, 3500);
+        const names = await s.page.evaluate(() => [...document.querySelectorAll('#rail-nav button:not(.railtool)')].map(b => b.textContent.trim().replace(/\d+$/, '').trim()));
+        for (const n of names) { await nav(s.page, n); await scan(s, who + (dark ? ' (dark)' : '') + ' › ' + n); }
+        await s.close();
+      }
+    }
+    for (const dark of [false, true]) {
+      const s = await open(opts({ who: 'casey', dark, path: '?app=expenses', viewport: { width: 390, height: 844 } }));
+      await wait(s, 3000); await scan(s, 'phone Expenses app' + (dark ? ' (dark)' : '')); await s.close();
+    }
+    // the staff review page, with a made-up order waiting for its requester
+    const store = mkStore();
+    let s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500); await nav(s.page, 'New Service Order');
+    await s.page.selectOption('select[data-k="__slug"]', 'northwind'); await wait(s, 200);
+    await s.page.fill('.nof[data-k="subject"]', 'FY 2027 Sample Workshop Facilitation');
+    await s.page.selectOption('.nof[data-k="soaLine"]', { index: 1 });
+    await s.page.fill('.nof[data-k="hourlyRate"]', '100'); await s.page.fill('.nof[data-k="estimatedHours"]', '20');
+    await s.page.fill('.nof[data-k="services"]', 'Plan the workshop');
+    await s.page.selectOption('select.no-rev', 'riley@mismo.test');
+    await s.page.click('.no-go'); await wait(s, 2500); await s.close();
+    const rid = Object.keys((store.S['team-hq|data/soreviews.json'] || {}).docs || {})[0];
+    expect(rid, 'no review was requested, so the review page could not be scanned');
+    for (const dark of [false, true]) {
+      s = await open(opts({ who: 'riley', store, dark, path: 'review.html#r=' + rid }));
+      await wait(s, 2500); await scan(s, 'review page' + (dark ? ' (dark)' : '')); await s.close();
+    }
+    expect(!bad.length, bad.length + ' accessibility problem(s):\n' + [...new Set(bad)].slice(0, 60).join('\n'));
   });
 
   /* Other MISMO Tools in the rail, only for people who log time (22 Nov 2026). Versions

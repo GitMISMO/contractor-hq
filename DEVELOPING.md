@@ -55,6 +55,7 @@ figures, a token or a password here. The checks look for keys and tokens on ever
 | `.github/workflows/checks.yml` | Runs the checks on every upload. |
 | `.github/workflows/publish.yml` | **Publish a Version**: checks a saved version, then makes it live (or rolls back). |
 | `CHANGELOG.md` | One line per change people would notice, newest first. |
+| `DATA-INVENTORY.md` | The personal data Contractor HQ holds, where, what counts as activity and how many people MISMO's retention rule would clear (CN-226). Update it when a new file or field holds a person's details. |
 
 ### The data
 
@@ -228,6 +229,13 @@ Every change is a saved version:
   merges; a new order goes requester › Jonna › VP › company › President with reminders scheduled
   and stopped; drafts save, reopen and send; an approved expense invoice queues the accounts
   payable email with its PDF and Jonna copied; the Expenses phone app opens.
+- **Accessibility** (CN-226, Dec 6, 2026, version 20261206a): every page each kind of person sees, in
+  light and dark, the phone Expenses app and the review page are scanned with **axe-core** (a pinned
+  dev dependency, run inside the page by `axeScan()` in `tests/run.js`; WCAG 2.1 A and AA rules:
+  labels and names, colour contrast, keyboard use). Any problem fails the run with the page, rule,
+  element and the fix. So: every `<select>`/`<input>` needs a `<label for>` or an `aria-label` (a
+  `<label>` that is only a sibling does not count); never put a button inside something with
+  `role="button"` (a drop zone with buttons in it is `role="group"`); small text must reach 4.5:1.
 - **This repository is public: no real company names, people, amounts, rates or contacts in tests.**
 
 ## The Browser Tab Icon
@@ -386,6 +394,9 @@ Every email is the branded email with a button. The button is **Send for Review*
 
 **Page style.**
 - MISMO navy and sky, IBM Plex Sans throughout.
+- Three brand colours are a shade darker here for small text to pass the accessibility scan (CN-226,
+  20261206a): `--ink-3` `#56708a` (brand `#7794aa`; dark mode `#88aac0`, brand `#7a9db4`), `--good`
+  `#0e7356` (`#0f7b5c`), `--warn` `#875c14` (`#a2701a`); the left menu's group names are white at 55%.
 - Title Case headings and buttons, in plain words.
 - Squared-off buttons and tags, never pill shapes (circles are fine). Buttons never wrap (`white-space:nowrap; min-width:max-content`).
 - No big empty spaces.

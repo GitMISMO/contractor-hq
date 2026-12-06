@@ -4,6 +4,11 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-06
+
+- Easier to read and to use without a mouse (CN-226, the accessibility scan): small grey, amber and green text and the left menu's group names are a shade darker (lighter in dark mode) so they meet the contrast standard; every menu and box on Hours Remaining and New Service Order now says what it is to a screen reader; the Snap a Receipt and invoice drop zones no longer hold a button inside a button. The checks now scan every page for accessibility problems and fail on any [20261206a]
+- DATA-INVENTORY.md lists the personal data Contractor HQ holds, where, what counts as activity, how long it is kept, and how many people the 5-year rule would clear now (none). No data changed (CN-226)
+
 ## 2026-12-03
 
 - Nothing stops an hourly firm sending its invoice (Jonna: "NO issues"). The note box is always on the screen: typing a total that differed from the hours turned the answer to Needs a Note with no box to write it in, so Submit could never come on (the expense invoice had the same fault, also fixed). Going over a service order's maximum fee no longer stops the invoice (Phoenix could not send November: FY 2027 AI Governance Support at $16,087.50 of $15,000.00); the firm is told it can still send, and MISMO's Invoices screen flags the invoice Over Maximum Fee with the order and amounts. View As no longer carries one company's PDF, number and total onto the next company's screen [20261203b]

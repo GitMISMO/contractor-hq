@@ -715,6 +715,12 @@
        (it was a sentence at the foot); signing out is in the name chip. */
     var sb = sec && sec.querySelector('.psec-b'), zone = sb && sb.querySelector('#xp-snap');
     var head = sb && sb.querySelector(':scope > .xp-head');
+    /* The phone app hides the zone's own two buttons, so here the zone is the button
+       (Enter or Space opens the picker; index.html wires that). */
+    if (zone && zone.getAttribute('role') !== 'button') {
+      zone.setAttribute('role', 'button'); zone.tabIndex = 0;
+      zone.removeAttribute('aria-label');   // its own words name it
+    }
     if (zone && head && zone.nextElementSibling !== head) {
       var tipEl = sb.querySelector(':scope > .soxp-tip');
       sb.insertBefore(zone, tipEl ? tipEl.nextSibling : sb.firstChild);

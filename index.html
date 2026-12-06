@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261203b">
+<meta name="so-version" content="20261206a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -63,8 +63,8 @@
  --sky-soft:#a9d8f3; --sky-wash:#e4f2fb;
  --ground:#f1f6fa; --surface:#ffffff; --surface-2:#f6fafd; --surface-3:#e9f1f8;
  --border:#d5e2ed; --border-strong:#adc4d6; --rule:#e5eef5; --line:#e5eef5; --sunk:#f6fafd;
- --ink:#0d314c; --ink-2:#456179; --ink-3:#7794aa;
- --good:#0f7b5c; --bad:#b3372c; --warn:#a2701a;
+ --ink:#0d314c; --ink-2:#456179; --ink-3:#56708a;
+ --good:#0e7356; --bad:#b3372c; --warn:#875c14;   /* a shade darker than the brand's #7794aa, #0f7b5c, #a2701a, so small text passes the accessibility scan (CN-226) */
  --accent-soft:#e4f2fb;
  --display:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
  --ui:var(--display); --mono:var(--display);   /* one typeface everywhere */
@@ -74,13 +74,13 @@
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
  --ground:#061722; --surface:#0d2837; --surface-2:#123143; --surface-3:#173c52;
  --border:#1f4a63; --border-strong:#2f6688; --rule:#173547; --line:#173547; --sunk:#123143;
- --ink:#e9f4fb; --ink-2:#a6c5d9; --ink-3:#7a9db4;
+ --ink:#e9f4fb; --ink-2:#a6c5d9; --ink-3:#88aac0;
  --good:#4fc79b; --bad:#f08579; --warn:#e0a83c; --accent-soft:#173c52;
  color-scheme:dark; } }
 :root[data-theme="dark"]{
  --ground:#061722; --surface:#0d2837; --surface-2:#123143; --surface-3:#173c52;
  --border:#1f4a63; --border-strong:#2f6688; --rule:#173547; --line:#173547; --sunk:#123143;
- --ink:#e9f4fb; --ink-2:#a6c5d9; --ink-3:#7a9db4;
+ --ink:#e9f4fb; --ink-2:#a6c5d9; --ink-3:#88aac0;
  --good:#4fc79b; --bad:#f08579; --warn:#e0a83c; --accent-soft:#173c52;
  color-scheme:dark; }
 
@@ -1499,7 +1499,7 @@ ul.plain li{margin:3px 0;line-height:1.5}
 /* A heading inside the rail. ⚠ Not a button and not reachable by tab — it is
    a label, and stopping on it on the way to a page would be noise. */
 .railgroup{padding:14px 10px 5px;font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;
-  font-weight:700;color:rgba(255,255,255,.42);white-space:nowrap;pointer-events:none}
+  font-weight:700;color:rgba(255,255,255,.55);white-space:nowrap;pointer-events:none}
 .railgroup:first-child{padding-top:2px}
 .railsep{height:1px;background:rgba(80,164,219,.2);margin:10px 8px 6px}
 /* Collapsed to the icon rail the labels would be meaningless, so they become a
@@ -8507,8 +8507,12 @@ function loadCompanyCore(slug) {
           esc(person.email || 'your work email') + ' and it lands here with the details filled in. ' +
           'Check it, then submit it with the rest.</p>') + '</div>';
 
-    var snap = '<div class="xp-snap" id="xp-snap" tabindex="0" role="button" ' +
-      'aria-label="Snap a receipt: take a photo, or drop a receipt picture or PDF here">' +
+    /* ⚠ A group, not a button: it holds the Take a Picture and Choose a File buttons, and a
+       button inside a button is an accessibility failure (CN-226). Clicking the zone or
+       dropping a file on it still works. The phone app, which hides those two buttons,
+       makes the zone itself the button (expenses-app.js). */
+    var snap = '<div class="xp-snap" id="xp-snap" role="group" ' +
+      'aria-label="Snap a Receipt: take a photo, or drop a receipt picture or PDF here">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' +
       '<b>Snap a Receipt</b><span>Take a photo, or drop a receipt here. The details fill themselves in.</span>' +
       '<div class="xp-snap-b"><button class="gobtn" type="button" id="xp-cam">Take a Picture</button>' +
@@ -9287,7 +9291,7 @@ function loadCompanyCore(slug) {
           '<span class="fineprint">' + Math.round((up.bytes || 0) / 1024) + ' KB</span>' +
           '<div class="rcpt-acts"><button class="lnk" type="button" id="inv-drop-file">' +
           'Choose a Different File</button></div></div></div>'
-        : '<div class="rcpt-drop" id="inv-drop" tabindex="0" role="button" ' +
+        : '<div class="rcpt-drop" id="inv-drop" role="group" ' +   /* a group: Choose a File inside is the button (CN-226) */
           'aria-label="Attach your invoice PDF">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true" class="rcpt-ic">' +
             '<path d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/></svg>' +
@@ -11425,21 +11429,21 @@ function loadCompanyCore(slug) {
         mbtn('week', 'Week Ending') + mbtn('custom', 'Date Range') + '</div>' +
       '<div class="hl-picks">';
     if (HL.mode === 'month') {
-      h += '<div class="f"><label>Month</label><select class="hl-in" data-hlk="month">' +
+      h += '<div class="f"><label>Month</label><select class="hl-in" data-hlk="month" aria-label="Month">' +
         months.map(function (m) { return opt(m.v, m.t, HL.month); }).join('') + '</select></div>';
     } else if (HL.mode === 'week') {
-      h += '<div class="f"><label>Week Ending</label><select class="hl-in" data-hlk="week">' +
+      h += '<div class="f"><label>Week Ending</label><select class="hl-in" data-hlk="week" aria-label="Week Ending">' +
         weeks.map(function (w) { return opt(w, w, HL.week); }).join('') + '</select></div>';
     } else if (HL.mode === 'custom') {
-      h += '<div class="f"><label>From</label><input class="hl-in num" data-hlk="from" placeholder="MM/DD/YY" value="' +
+      h += '<div class="f"><label>From</label><input class="hl-in num" data-hlk="from" aria-label="From" placeholder="MM/DD/YY" value="' +
         esc(HL.from || hlPrint(b.start)) + '"></div>' +
-        '<div class="f"><label>To</label><input class="hl-in num" data-hlk="to" placeholder="MM/DD/YY" value="' +
+        '<div class="f"><label>To</label><input class="hl-in num" data-hlk="to" aria-label="To" placeholder="MM/DD/YY" value="' +
         esc(HL.to || hlPrint(today < b.end ? today : b.end)) + '"></div>';
     }
-    h += '<div class="f"><label>Company</label><select class="hl-in" data-hlk="co">' +
+    h += '<div class="f"><label>Company</label><select class="hl-in" data-hlk="co" aria-label="Company">' +
         opt('', 'All Companies', HL.co) +
         cos.map(function (C) { return opt(C.slug, C.F.company, HL.co); }).join('') + '</select></div>' +
-      '<div class="f"><label>Facilitator</label><select class="hl-in" data-hlk="fac">' +
+      '<div class="f"><label>Facilitator</label><select class="hl-in" data-hlk="fac" aria-label="Facilitator">' +
         opt('', 'Everyone', HL.fac) +
         hlPeople(HL.co ? list.filter(function (C) { return C.slug === HL.co; }) : list)
           .map(function (p) { return opt(p.name, p.name, HL.fac); }).join('') + '</select></div>' +
@@ -13880,7 +13884,7 @@ function loadCompanyCore(slug) {
       var isSched = f.k === 'deliverySchedule' || f.k === 'paymentSchedule';
       return (f.k === 'deliverySchedule'
           ? '<div class="f wide"><label>Delivery and Payment Schedules</label>' +
-            '<select class="nof" data-k="schedules" id="no-sched">' +
+            '<select class="nof" data-k="schedules" id="no-sched" aria-label="Delivery and Payment Schedules">' +
             '<option value="">Include them on the order</option>' +
             '<option value="none">Not applicable to this order</option></select></div>' : '') +
         '<div class="f' + (f.type === 'area' ? ' wide' : '') + (isSched ? ' no-schedf' : '') + '"><label>' +
@@ -13896,31 +13900,31 @@ function loadCompanyCore(slug) {
       '<div id="no-drafts">' + draftsHtml(list) + '</div>' +
       '<p class="no-draftnote" id="no-draftnote" hidden></p>' +
       '<div class="revgrid">' +
-      '<div class="f"><label>Start From</label><select class="no-tpl" id="no-tpl">' +
+      '<div class="f"><label>Start From</label><select class="no-tpl" id="no-tpl" aria-label="Start From">' +
       '<option value="">A blank order</option>' + tplOptions(TPLS) + '</select>' +
       '<div class="no-tplacts"><button type="button" class="linkish" id="no-tplsave">Save These Details as a Template</button>' +
       '<button type="button" class="linkish" id="no-tpldel" hidden>Remove This Template</button></div>' +
-      '<div class="no-tplsave" id="no-tplsavebox" hidden><input type="text" id="no-tplname" placeholder="Template name, e.g. Summit Workshop Facilitation">' +
+      '<div class="no-tplsave" id="no-tplsavebox" hidden><input type="text" id="no-tplname" aria-label="Template Name" placeholder="Template name, e.g. Summit Workshop Facilitation">' +
       '<button type="button" class="gobtn ghost" id="no-tplsavego">Save</button></div></div>' +
-      '<div class="f"><label>Workgroup, CoP or Workshop Name</label><input type="text" class="no-name" id="no-name" ' +
+      '<div class="f"><label>Workgroup, CoP or Workshop Name</label><input type="text" class="no-name" id="no-name" aria-label="Workgroup, CoP or Workshop Name" ' +
       'placeholder="e.g. Automated Valuation Model \u2014 fills in the title and description"></div>' +
-      '<div class="f"><label>Who Asked for It (Reviews It First)</label><select class="nof no-rev" data-k="__rev">' +
+      '<div class="f"><label>Who Asked for It (Reviews It First)</label><select class="nof no-rev" data-k="__rev" aria-label="Who Asked for It (Reviews It First)">' +
       '<option value="">Nobody \u2014 straight to ' + esc(((list[0].F.vpProduct) || {}).name || 'the VP') + '</option>' +
       '</select></div>' +
-      '<div class="f"><label>Contracting Company *</label><select class="nof" data-k="__slug">' +
+      '<div class="f"><label>Contracting Company *</label><select class="nof" data-k="__slug" aria-label="Contracting Company">' +
       '<option value="">Choose one…</option>' + companies + '</select></div>' +
       '<div class="f"><label>Written Under Which Agreement</label>' +
-      '<select class="nof" data-k="msaFlavour" id="no-msa"><option value="">Choose a company first</option>' +
+      '<select class="nof" data-k="msaFlavour" id="no-msa" aria-label="Written Under Which Agreement"><option value="">Choose a company first</option>' +
       '</select></div>' +
       /* ⚠ This decides what the printed order says. An hourly order states a
          rate, estimated hours and a maximum fee. A per-review order states a
          delivery schedule and a fee schedule and NO rate at all — printing
          "$0.00" on one of those reads as a job worth nothing. */
-      '<div class="f"><label>How It Is Paid</label><select class="nof" data-k="feeType">' +
+      '<div class="f"><label>How It Is Paid</label><select class="nof" data-k="feeType" aria-label="How It Is Paid">' +
       '<option value="hourly">Hourly rate, up to a maximum fee</option>' +
       '<option value="perReview">Paid per review — a fee schedule, no hourly rate</option>' +
       '</select></div>' +
-      '<div class="f"><label>Statement of Activities Line *</label><select class="nof" data-k="soaLine">' +
+      '<div class="f"><label>Statement of Activities Line *</label><select class="nof" data-k="soaLine" aria-label="Statement of Activities Line">' +
       '<option value="">Choose the line it is paid from…</option>' +
       SOA_LINES.map(function (l) { return '<option value="' + esc(l[0]) + '">' + esc(l[1]) + '</option>'; }).join('') +
       '</select></div>' + fields + '</div>' +
@@ -16540,7 +16544,7 @@ start();
       'When it looks right, publish it from GitHub (Actions \u203a Publish a Version).';
     b.innerHTML = 'Test Copy<span class="so-tc-v"> ' + v + '</span><span class="so-tc-s"> \u00b7 saves are real</span>';
     var st = document.createElement('style');
-    st.textContent = '#so-testcopy{flex:0 0 auto;margin-left:0;background:#a2701a;color:#fff;' +
+    st.textContent = '#so-testcopy{flex:0 0 auto;margin-left:0;background:#875c14;color:#fff;' +
       'font:600 12px/1.2 "IBM Plex Sans",sans-serif;padding:5px 9px;border-radius:4px;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
       '#so-testcopy.so-tc-float{position:fixed;left:12px;top:12px;z-index:9999;margin:0}' +

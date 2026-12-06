@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261206a">
+<meta name="so-version" content="20261206b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -2603,9 +2603,22 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   /* GET /{project}/file/{path} -> { path, size, sha, content }, content base64.
      The sha is the BLOB sha.  It identifies the bytes and is useful for telling
      whether a file changed; it is NOT what /commit wants for parentSha. */
+  /* Storage watch (CN-291, Dec 6, 2026): the relay refuses a file over 1 MB, so every
+     file read or saved here is measured against 70% of that (716,800 bytes). One over it
+     is a Problem on System Health (never a pop-up), naming the file and its size. The
+     daily Storage Watch job in each so-*-data repository fails on the same files. */
+  var STORAGE_LIMIT = 716800;
+  function watchSize(project, path, bytes) {
+    if (!(bytes > STORAGE_LIMIT)) return;
+    health('Problem', 'storage:' + project + '|' + path, path + ' (' + project + ') is ' + Math.round(bytes / 1024).toLocaleString('en-US') +
+      ' KB, over 70% of the relay\u2019s 1 MB limit for one file.',
+      'Split it or roll its older entries into one file per month before it reaches 1 MB, or saves to it will be refused.');
+  }
+  function b64Bytes(b64) { var t = String(b64 || '').replace(/\s/g, ''); return Math.floor(t.length * 3 / 4) - (/==$/.test(t) ? 2 : /=$/.test(t) ? 1 : 0); }
   function read(project, path) {
     return send('GET', '/' + enc(project) + '/file/' + encPath(path), null)
       .then(function (r) {
+        watchSize(project, path, r.size || b64Bytes(r.content));
         return { sha: r.sha, size: r.size, data: JSON.parse(fromB64(r.content)) };
       });
   }
@@ -2616,6 +2629,7 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   function readRaw(project, path) {
     return send('GET', '/' + enc(project) + '/file/' + encPath(path), null)
       .then(function (r) {
+        watchSize(project, path, r.size || b64Bytes(r.content));
         return { sha: r.sha, size: r.size, base64: String(r.content || '').replace(/\s/g, '') };
       });
   }
@@ -2671,6 +2685,9 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   function commit(project, files, message) {
     if (!files || !files.length) return Promise.reject(fail(400, { error: 'BAD_CONTENT' }));
     if (files.length > 50) return Promise.reject(fail(400, { error: 'TOO_MANY_FILES' }));
+    files.forEach(function (f) {
+      watchSize(project, f.path, f.encoding === 'base64' ? b64Bytes(f.content) : new TextEncoder().encode(String(f.content)).length);
+    });
     return head(project).then(function (parent) {
       var body = { message: message || 'Service orders update', files: files };
       if (parent) body.parentSha = parent;
@@ -16138,7 +16155,7 @@ function loadCompanyCore(slug) {
         'If a save is refused because the sign-in is read-only, Contractor HQ says so and keeps you signed in; nothing on screen is lost.']))
       + blk('System Health (Only You See It)', steps([
         '<b>Setup › System Health</b> is one quiet line, shown only to you. Problems in the background are listed there instead of popping up on anybody\u2019s screen (CN-120).',
-        'Each line says whether it is a <b>Problem</b> or a <b>Warning</b>, what is wrong, since when, and what fixes it: the email flow not sending emails that have been due for over three hours, the Certification Management System\u2019s reviews file not reading, GitHub\u2019s hourly limit, or the relay refusing a folder.',
+        'Each line says whether it is a <b>Problem</b> or a <b>Warning</b>, what is wrong, since when, and what fixes it: the email flow not sending emails that have been due for over three hours, the Certification Management System\u2019s reviews file not reading, GitHub\u2019s hourly limit, the relay refusing a folder, or a file over 700 KB (70% of the relay\u2019s 1 MB limit for one file), named with its size, so it can be split before saves to it are refused.',
         'It covers what this page has seen since you opened it. Failed GitHub jobs and Power Automate runs are also emailed to you by the Failure Watcher.']))
       + blk('Filing an Executed MSA Extension', steps([
         'Open <b>Agreements</b> and find the company. Earlier agreements from Smartsheet are listed underneath, read only.',
@@ -16192,7 +16209,7 @@ function loadCompanyCore(slug) {
         (e.code === 'PATH_NOT_WRITABLE' || e.code === 'PATH_NOT_READABLE')) {
       var p = (e.body && e.body.path) || 'that folder';
       R.health('Problem', 'path-' + p, 'The relay refused ' + (e.code === 'PATH_NOT_READABLE' ? 'to read ' : 'a save to ') + p +
-        ' (' + e.code + ').', 'Add that path to the project in the relay\u2019s projects.json (Perry).');
+        ' (' + e.code + ').', 'Add that path to the project in the relay\u2019s projects.json (the relay is Jonna\u2019s since Dec 2, 2026).');
       toast('This could not be saved just now. Nothing was lost, and Jonna can see what needs changing.');
       return;
     }
@@ -16241,7 +16258,7 @@ function loadCompanyCore(slug) {
         (e.project ? '<br><br>The key it refused was <b>' + esc(e.project) + '</b>.' : '') +
         '<br><br>Two things have to be true, and one of them is not: the five entries are in ' +
         '<b>projects.json</b>, and the six repositories are on the <b>relay token</b>. ' +
-        'The second one is Perry\u2019s.' +
+        'Jonna looks after both (the relay is hers since Dec 2, 2026).' +
         '<br><br>Nothing is wrong with your setup, and nothing has been changed or sent.');
       return;
     }

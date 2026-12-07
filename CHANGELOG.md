@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-07
+
+- A colleague logging some of your hours no longer takes your week away (TREX: Tessa logged API COP hours for Meghan and Meghan's whole week ending 12/04 disappeared from My Hours, so she could not log her own orders). The week stays open, marked Some Logged by (colleague), with Add Your Hours; it is still never chased as missing. Giving a colleague more hours than were logged on an order (0.00 logged, 1.50 given) is now caught before the week is sent and cannot be sent anyway: before, a row with no hours was never checked and the hours counted nowhere. The split now explains that Hours This Week is everyone's hours on the order, yours and theirs together [20261207a]
+
 ## 2026-12-06
 
 - Jonna's System Health line now names any data file over 700 KB (70% of the relay's 1 MB limit for one file) with its size, and a weekly Storage Watch in each company's data repository fails on the same files so the Failure Watcher hears of it. Two lines that said Perry runs the relay now say Jonna (CN-291, CN-262) [20261206b]

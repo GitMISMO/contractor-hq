@@ -1450,6 +1450,9 @@ function tracked(dir) {
     store.S['so-northwind|hours/drew-d-fy2027.json'] = { person: 'Drew Doe', slug: 'drew-d', fiscalYear: 'FY 2027', expenses: [],
       weeks: [{ weekEnding: '12/04/26', state: 'submitted', submittedAt: '2026-12-04T20:00:00Z',
         rows: { n1: { hours: 2, thisWeek: 'Sample note', 'for': [{ person: 'Casey Contractor', hours: 1.5 }] } } }] };
+    // Northwind covers for each other, so Casey can log against Drew's order too.
+    store.S['so-northwind|orders/northwind.json'].coverAll = true;
+    store.S['so-northwind|orders-public/northwind.json'].coverAll = true;
     // Casey's own draft for this week gives away hours that were never logged.
     store.S['so-northwind|hours/casey-c-fy2027.json'] = { person: 'Casey Contractor', slug: 'casey-c', fiscalYear: 'FY 2027',
       expenses: [], weeks: [], drafts: { '12/11/26': { weekEnding: '12/11/26',
@@ -1463,10 +1466,30 @@ function tracked(dir) {
     expect(!/Not Submitted/.test(row), 'a covered week is labelled Not Submitted');
     await p.click('#h-send'); await wait(s, 600);
     const ck = await p.evaluate(() => ({ text: (document.getElementById('h-check') || {}).textContent || '', anyway: !!document.getElementById('ck-go') }));
-    expect(/given away 1\.50 more hours than you logged/.test(ck.text), 'giving away hours that were never logged is not caught: ' + ck.text.slice(0, 200));
-    expect(!ck.anyway, 'a split that loses hours can still be sent anyway');
-    const sent = ((store.S['so-northwind|hours/casey-c-fy2027.json'] || {}).weeks || []).length;
-    expect(sent === 0, 'the week was sent');
+    expect(/not counted on the order yet/.test(ck.text), 'a colleague\'s hours saved the old way are not caught: ' + ck.text.slice(0, 200));
+    expect(!ck.anyway, 'a week whose colleague hours count nowhere can still be sent anyway');
+    expect(((store.S['so-northwind|hours/casey-c-fy2027.json'] || {}).weeks || []).length === 0, 'the week was sent');
+    // Jonna, 7 Dec 2026: a colleague's hours ADD to your own. Opening the old row and keeping it repairs it.
+    await p.click('#ck-back'); await wait(s, 200);
+    await p.click('[data-hrow="n1"]'); await wait(s, 600);
+    const own = await p.evaluate(() => document.getElementById('ph-num').value);
+    expect(own === '' || Number(own) === 0, 'the box should show only Casey\'s own hours (none): ' + own);
+    await p.click('#ph-keep'); await wait(s, 600);
+    // A fresh entry the way TREX tried it: none of my own, 2 hours for a colleague.
+    if (await p.$('[data-mine="all"]')) { await p.click('[data-mine="all"]'); await wait(s, 400); }
+    await p.click('[data-hrow="n2"]'); await wait(s, 600);
+    await p.click('#ph-covtog'); await wait(s, 200);
+    await p.selectOption('#panel-body .covwho', 'Drew Doe');
+    await p.fill('#panel-body .covhrs', '2');
+    await p.click('#ph-keep'); await wait(s, 600);
+    await p.click('#h-send'); await wait(s, 600);
+    if (await p.$('#ck-go')) { await p.click('#ck-go'); }
+    await wait(s, 2500);
+    const wk = (((store.S['so-northwind|hours/casey-c-fy2027.json'] || {}).weeks) || []).filter(w => w.weekEnding === '12/11/26')[0];
+    expect(wk, 'the week did not send');
+    const r1 = wk && wk.rows.n1, r2 = wk && wk.rows.n2;
+    expect(r1 && r1.hours === 1.5 && r1['for'][0].hours === 1.5, 'the repaired row does not count the colleague\'s hours: ' + JSON.stringify(r1));
+    expect(r2 && r2.hours === 2 && r2['for'] && r2['for'][0].person === 'Drew Doe', 'a colleague\'s hours were not added to the order: ' + JSON.stringify(r2));
     noErrors(s.errs); await s.close();
   });
 

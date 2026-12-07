@@ -1443,6 +1443,33 @@ function tracked(dir) {
     noErrors(a.errs); await a.close();
   });
 
+  /* Meghan, 7 Dec 2026: a colleague logged some of her hours, and her whole week vanished. */
+  await check('A colleague logging some of your hours never takes your week away, and a split cannot lose hours', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('Some Logged by ') < 0) return;
+    const store = mkStore();
+    store.S['so-northwind|hours/drew-d-fy2027.json'] = { person: 'Drew Doe', slug: 'drew-d', fiscalYear: 'FY 2027', expenses: [],
+      weeks: [{ weekEnding: '12/04/26', state: 'submitted', submittedAt: '2026-12-04T20:00:00Z',
+        rows: { n1: { hours: 2, thisWeek: 'Sample note', 'for': [{ person: 'Casey Contractor', hours: 1.5 }] } } }] };
+    // Casey's own draft for this week gives away hours that were never logged.
+    store.S['so-northwind|hours/casey-c-fy2027.json'] = { person: 'Casey Contractor', slug: 'casey-c', fiscalYear: 'FY 2027',
+      expenses: [], weeks: [], drafts: { '12/11/26': { weekEnding: '12/11/26',
+        rows: { n1: { hours: 0, thisWeek: 'Sample note', 'for': [{ person: 'Drew Doe', hours: 1.5 }] } } } } };
+    const s = await open(opts({ who: 'casey', store }));
+    const p = s.page;
+    await wait(s, 3000); await nav(p, 'My Hours'); await wait(s, 600);
+    const row = await p.evaluate(() => [...document.querySelectorAll('.owedrow')].map(r => r.textContent).filter(t => /12\/04\/26/.test(t))[0] || '');
+    expect(row, 'the week a colleague logged some hours for is gone from My Hours');
+    expect(/Some Logged by Drew Doe/.test(row) && /Add Your Hours/.test(row), 'the covered week does not say so: ' + row);
+    expect(!/Not Submitted/.test(row), 'a covered week is labelled Not Submitted');
+    await p.click('#h-send'); await wait(s, 600);
+    const ck = await p.evaluate(() => ({ text: (document.getElementById('h-check') || {}).textContent || '', anyway: !!document.getElementById('ck-go') }));
+    expect(/given away 1\.50 more hours than you logged/.test(ck.text), 'giving away hours that were never logged is not caught: ' + ck.text.slice(0, 200));
+    expect(!ck.anyway, 'a split that loses hours can still be sent anyway');
+    const sent = ((store.S['so-northwind|hours/casey-c-fy2027.json'] || {}).weeks || []).length;
+    expect(sent === 0, 'the week was sent');
+    noErrors(s.errs); await s.close();
+  });
+
   await check('Staff: one Service Orders page with every order, past years read only', async () => {
     if (!hasPast) return;
     const s = await open(opts({ who: 'admin' }));

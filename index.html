@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261207a">
+<meta name="so-version" content="20261207b">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -7966,6 +7966,12 @@ function loadCompanyCore(slug) {
     var r = HRS.draft[o.id] || {};
     var pace = H.perWeek(fy, o);
     var logged = Number(r.hours) || 0;
+    /* ⚠ JONNA, 7 DEC 2026: colleagues' hours ADD to the order. The box shows YOUR
+       hours; each colleague line is theirs; the row stores the sum, so every total,
+       invoice and balance downstream is unchanged. A row saved the old way (or given
+       away past its total) shows what is left to you, never less than nothing. */
+    var givenAway = (r['for'] || []).reduce(function (a, f) { return a + (Number(f.hours) || 0); }, 0);
+    var ownHrs = Math.max(0, Math.round((logged - givenAway) * 100) / 100);
     var bal = pace - logged;
     var used = H.usedOnOrder(HRS.files || [], o.id);
     var tot = Number(o.estimatedHours) || 0;
@@ -7976,9 +7982,10 @@ function loadCompanyCore(slug) {
     var strad = H.straddle(fy, ending);
 
     return '<div class="fields">' +
-      '<div class="f narrow"><label for="ph-num">Hours This Week</label>' +
+      '<div class="f narrow"><label for="ph-num">' + (mates.length ? 'Your Hours This Week' : 'Hours This Week') +
+      '</label>' +
       '<input id="ph-num" class="phnum" type="number" inputmode="decimal" min="0" step="0.25" value="' +
-      (logged ? hrs(logged) : '') + '"' + (sent ? ' disabled' : '') + '></div>' +
+      (ownHrs ? hrs(ownHrs) : '') + '"' + (sent ? ' disabled' : '') + '></div>' +
       '<div class="f"><label id="ph-hl">Health</label>' +
       '<div class="hpick" role="radiogroup" aria-labelledby="ph-hl">' +
       [['Green', 'g'], ['Yellow', 'y'], ['Red', 'r'], ['N/A', 'na']].map(function (v) {
@@ -8006,13 +8013,12 @@ function loadCompanyCore(slug) {
       '</div>' +
       (mates.length && !sent
         ? '<div class="covwrap"><button class="lnk" type="button" id="ph-covtog">' +
-          (fors.length ? 'Some of these hours were a colleague’s — edit the split'
-                       : 'Did somebody else do some of these hours?') + '</button>' +
+          (fors.length ? 'Hours a colleague did on this order — edit them'
+                       : 'Did a colleague do hours on this order?') + '</button>' +
           '<div class="covbody' + (fors.length ? ' open' : '') + '">' +
-          '<p class="fineprint"><b>Hours This Week is everyone\u2019s on this order \u2014 yours and ' +
-          'theirs together.</b> Then name the colleague and how many of those were theirs; whatever is ' +
-          'left stays with you. If you did none of it, Hours This Week is just their hours. ' +
-          'Easier still: they log their own. Leave this alone on a normal week.</p>' +
+          '<p class="fineprint">Name the colleague and the hours they did. <b>Their hours are added to ' +
+          'yours</b> on this order \u2014 if you did none of it, leave your own hours at 0. ' +
+          'Leave this alone on a normal week.</p>' +
           '<div class="covrows" data-covrows="' + esc(o.id) + '">' +
           (fors.length ? fors.map(function (f) { return covRow(o.id, mates, f); }).join('')
                        : covRow(o.id, mates, null)) +
@@ -10579,6 +10585,7 @@ function loadCompanyCore(slug) {
     var r = {};
     var n = $('#panel-body .phnum');
     r.hours = n && n.value !== '' ? Math.round(Number(n.value) * 100) / 100 : 0;
+    var own = r.hours;
     var note = $('#panel-body .phnote'), up = $('#panel-body .phup');
     if (note && note.value.trim()) r.thisWeek = note.value.trim();
     if (up && up.value.trim()) r.upcoming = up.value.trim();
@@ -10595,6 +10602,17 @@ function loadCompanyCore(slug) {
         if (pick && pick.value && v) list.push({ person: pick.value, hours: Math.round(v * 100) / 100 });
       });
       if (list.length) r['for'] = list;
+      /* The box is the person's own hours; colleagues' are added (Jonna, 7 Dec 2026).
+         Stored as the sum, so the order's total is what everybody did. */
+      r.hours = Math.round((own + list.reduce(function (a, f) { return a + f.hours; }, 0)) * 100) / 100;
+    } else {
+      /* No colleague lines on this screen (the week is sent, or nobody to cover):
+         whatever was already split is kept, added to the box as before. */
+      var keep = ((HRS.draft || {})[o && o.id] || {})['for'];
+      if (keep && keep.length) {
+        r['for'] = keep;
+        r.hours = Math.round((own + keep.reduce(function (a, f) { return a + (Number(f.hours) || 0); }, 0)) * 100) / 100;
+      }
     }
     return r;
   }
@@ -10645,8 +10663,9 @@ function loadCompanyCore(slug) {
       var name = o ? o.subject : id;
       var over = H.splitOver(rows[id]);
       if (over) {
-        out.push('On <b>' + esc(name) + '</b> you have given away ' + hrs(over) +
-          ' more hours than you logged. Raise the hours or lower the split.');
+        out.push('On <b>' + esc(name) + '</b> a colleague\u2019s ' + hrs(over) +
+          ' hours are not counted on the order yet. Open it and press <i>Keep This Time</i> \u2014 ' +
+          'their hours are added to yours.');
       }
       if (!rows[id].thisWeek) {
         out.push('<b>' + esc(name) + '</b> has hours but no <i>This Week</i> note. ' +
@@ -11098,8 +11117,8 @@ function loadCompanyCore(slug) {
     if (!host) { if (!hard) go(); return; }
     host.innerHTML =
       '<div class="note' + (hard ? ' bad' : '') + '"><b>Before you send this week.</b> ' +
-      (hard ? 'Hours given to a colleague have to come out of the hours logged on that order, ' +
-              'or they count nowhere. Put everyone\u2019s hours in <i>Hours This Week</i>, then send it.'
+      (hard ? 'A colleague\u2019s hours on this week are not counted on the order yet. Open the order ' +
+              'named below and press <i>Keep This Time</i>, then send it.'
             : 'Nothing here stops you \u2014 each one is ' +
       'cheap to fix now and expensive to fix once these hours are on an invoice.') +
       '<ul class="checks">' + problems.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' +

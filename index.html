@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261206b">
+<meta name="so-version" content="20261207a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -3445,7 +3445,8 @@ window.H = (function () {
         for (var id in rows) {
           if (!rows.hasOwnProperty(id)) continue;
           (rows[id]['for'] || []).forEach(function (s) {
-            if (s.person === personName && Number(s.hours)) cov[w.weekEnding] = 1;
+            /* Who covered, so the week can say so (a name is as truthy as the old 1). */
+            if (s.person === personName && Number(s.hours)) cov[w.weekEnding] = (f && f.person) || 1;
           });
         }
       });
@@ -3469,13 +3470,17 @@ window.H = (function () {
     ((file && file.weeks) || []).forEach(function (w) {
       if (w.state !== 'returned') sent[w.weekEnding] = 1;
     });
-    var cov = coveredWeeks(files, file && file.person);
     var shut = closedMonths(file);
     var out = [];
+    /* ⚠ MEGHAN, 7 DEC 2026: Tessa logged some API COP hours for her, and Meghan's
+       whole week ending 12/04 vanished from My Hours, so she could not log her own
+       orders. A colleague covering SOME hours is not the person's week being done.
+       A covered week stays open here (marked as covered); it is still never chased
+       as missing — that is worked out separately. */
     weekEndings(fy).forEach(function (d) {
       if (d > now) return;                          // not reached yet
       var e = print(d);
-      if (sent[e] || cov[e]) return;                // submitted, or covered
+      if (sent[e]) return;                          // submitted
       if (shut[monthOf(e)]) return;                 // that month is on an invoice
       if (isOn && !isOn(d)) return;                 // before they started, or after they left
       out.push(e);
@@ -7580,6 +7585,7 @@ function loadCompanyCore(slug) {
        invoiced can be opened from here. */
     var owed = H.openWeeks(fy, mine, files, function (d) { return active(person, d); }, today)
       .filter(function (e) { return e !== ending; });
+    var covBy = H.coveredWeeks(files, person.name);
     var shut = H.shutWeeks(fy, mine, files, function (d) { return active(person, d); }, today);
 
     var owedBand = '';
@@ -7596,9 +7602,11 @@ function loadCompanyCore(slug) {
             '<span class="owed-w">Week Ending ' + esc(e) + '</span>' +
             '<span class="owed-s">' + esc(H.weekSpan(fy, e)) + '</span>' +
             (sentBack ? '<span class="pill bad">Sent Back to You</span>'
-                      : '<span class="pill warn">Not Submitted</span>') +
+              : covBy[e] ? '<span class="pill cover">' + esc(typeof covBy[e] === 'string'
+                  ? 'Some Logged by ' + covBy[e] : 'Some Logged by a Colleague') + '</span>'
+              : '<span class="pill warn">Not Submitted</span>') +
             '<button class="gobtn ghost" type="button" data-wkfix="' + esc(e) + '">' +
-            (sentBack ? 'Correct This Week' : 'Log This Week') + '</button></div>';
+            (sentBack ? 'Correct This Week' : covBy[e] ? 'Add Your Hours' : 'Log This Week') + '</button></div>';
         }).join('') + '</div>' +
         (owed.length > 2 ? '<button class="lnk owedall" type="button">Show all ' + owed.length + ' weeks</button>' : '') +
         '<p class="fineprint">Opening one brings it up here with whatever you had already saved in ' +
@@ -8001,8 +8009,10 @@ function loadCompanyCore(slug) {
           (fors.length ? 'Some of these hours were a colleague’s — edit the split'
                        : 'Did somebody else do some of these hours?') + '</button>' +
           '<div class="covbody' + (fors.length ? ' open' : '') + '">' +
-          '<p class="fineprint">Name the colleague and how many of the hours were theirs. ' +
-          'Whatever is left stays with you. Leave this alone on a normal week.</p>' +
+          '<p class="fineprint"><b>Hours This Week is everyone\u2019s on this order \u2014 yours and ' +
+          'theirs together.</b> Then name the colleague and how many of those were theirs; whatever is ' +
+          'left stays with you. If you did none of it, Hours This Week is just their hours. ' +
+          'Easier still: they log their own. Leave this alone on a normal week.</p>' +
           '<div class="covrows" data-covrows="' + esc(o.id) + '">' +
           (fors.length ? fors.map(function (f) { return covRow(o.id, mates, f); }).join('')
                        : covRow(o.id, mates, null)) +
@@ -10621,7 +10631,15 @@ function loadCompanyCore(slug) {
     var out = [];
     var ending = HRS.week || H.weekFor(fy || F.fiscalYear || 'FY 2027', new Date());
     var ids = Object.keys(rows).filter(function (id) { return Number(rows[id].hours); });
-    if (!ids.length) out.push('Nothing is entered yet — put hours against at least one service order.');
+    if (!ids.length && !Object.keys(rows).some(function (id) { return H.splitOver(rows[id]); })) {
+      out.push('Nothing is entered yet — put hours against at least one service order.');
+    }
+    /* ⚠ 7 Dec 2026: a row with NO hours but a colleague's share named in it was never
+       checked, so Tessa's 0.00 with 1.50 for Meghan went through and the 1.50 counted
+       nowhere. Any row that gives hours away is checked, hours or not. */
+    Object.keys(rows).forEach(function (id) {
+      if (ids.indexOf(id) < 0 && H.splitOver(rows[id])) ids.push(id);
+    });
     ids.forEach(function (id) {
       var o = orderById(F, id);
       var name = o ? o.subject : id;
@@ -10937,7 +10955,10 @@ function loadCompanyCore(slug) {
     if (send) send.addEventListener('click', function () {
       var rows = draftClean();
       var bad = weekProblems(C.F, person, rows, fy);
-      if (bad.length) { openCheck(bad, function () { doSend(rows); }); return; }
+      /* Giving away more hours than were logged loses hours outright, so that one
+         cannot be sent anyway (7 Dec 2026). Everything else is a warning, as before. */
+      var lost = Object.keys(rows).some(function (id) { return H.splitOver(rows[id]); });
+      if (bad.length) { openCheck(bad, function () { doSend(rows); }, lost); return; }
       doSend(rows);
     });
     function doSend(rows) {
@@ -11072,15 +11093,18 @@ function loadCompanyCore(slug) {
   /* A week with something worth a second look is not blocked — it is shown,
      and the person decides.  ⚠ A missing note is a real omission but it is
      not a reason to stop somebody sending their time on a Friday afternoon. */
-  function openCheck(problems, go) {
+  function openCheck(problems, go, hard) {
     var host = document.getElementById('h-check');
-    if (!host) { go(); return; }
+    if (!host) { if (!hard) go(); return; }
     host.innerHTML =
-      '<div class="note"><b>Before you send this week.</b> Nothing here stops you \u2014 each one is ' +
-      'cheap to fix now and expensive to fix once these hours are on an invoice.' +
+      '<div class="note' + (hard ? ' bad' : '') + '"><b>Before you send this week.</b> ' +
+      (hard ? 'Hours given to a colleague have to come out of the hours logged on that order, ' +
+              'or they count nowhere. Put everyone\u2019s hours in <i>Hours This Week</i>, then send it.'
+            : 'Nothing here stops you \u2014 each one is ' +
+      'cheap to fix now and expensive to fix once these hours are on an invoice.') +
       '<ul class="checks">' + problems.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' +
       '<div class="issacts"><button class="tbtn ghost" type="button" id="ck-back">Go Back and Fix It</button>' +
-      '<button class="tbtn" type="button" id="ck-go">Send It Anyway</button></div></div>';
+      (hard ? '' : '<button class="tbtn" type="button" id="ck-go">Send It Anyway</button>') + '</div></div>';
     host.scrollIntoView({ block: 'nearest' });
     var a = document.getElementById('ck-back'), b = document.getElementById('ck-go');
     if (a) a.addEventListener('click', function () { host.innerHTML = ''; });

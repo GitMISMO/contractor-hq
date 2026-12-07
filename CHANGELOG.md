@@ -6,6 +6,7 @@ without descriptions; the portal has been in use since early October 2026.
 
 ## 2026-12-07
 
+- A colleague's hours now ADD to your own (Jonna: it should work the way TREX expected). On an order, the box is Your Hours This Week; each colleague line is the hours they did, added on top, and the order counts the total. Logging none of your own and 2 for a colleague puts 2 on the order. A week saved the old way, where a colleague's hours counted nowhere (Tessa's 0.00 with 1.50 for Meghan), is caught before it is sent; opening that order and pressing Keep This Time repairs it [20261207b]
 - A colleague logging some of your hours no longer takes your week away (TREX: Tessa logged API COP hours for Meghan and Meghan's whole week ending 12/04 disappeared from My Hours, so she could not log her own orders). The week stays open, marked Some Logged by (colleague), with Add Your Hours; it is still never chased as missing. Giving a colleague more hours than were logged on an order (0.00 logged, 1.50 given) is now caught before the week is sent and cannot be sent anyway: before, a row with no hours was never checked and the hours counted nowhere. The split now explains that Hours This Week is everyone's hours on the order, yours and theirs together [20261207a]
 
 ## 2026-12-06

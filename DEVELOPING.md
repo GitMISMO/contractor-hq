@@ -71,7 +71,7 @@ figures, a token or a password here. The checks look for keys and tokens on ever
 | --- | --- | --- |
 | `orders/<slug>.json` | The generated service orders, signers, VP, President, MSA letters, people | The order generator, outside this repo. **Read-only to the page**, so a company cannot rewrite its own rate. `fy26-orders.json` (the source of the 57 FY26 order PDFs) is never modified. |
 | `orders-public/<slug>.json` | The rate-free copy hours-only people read | The portal, from `orders/` |
-| `revisions/<slug>.json` | Revisions to orders, new orders raised in the portal (`additions`, with their `review`), send dates (`sent`), company details | The portal |
+| `revisions/<slug>.json` | Revisions to orders, new orders raised in the portal (`additions`, with their `review`), send dates (`sent`), company details (`details`, including `copyTo`: the addresses copied on the company's invoice emails, CN-367) | The portal |
 | `signatures/<slug>.json` | Every acceptance, question, VP decision and President approval, with a snapshot of the order as signed | The portal |
 | `notify/<slug>.json` | The email queue (see Connections) | The portal; the email flow marks them sent |
 | `hours/<person>-fy<year>.json` | A person's weeks of hours and their expenses; `hours/receipts/` holds receipt files | The person, their time manager, and Team HQ's expense router |
@@ -255,7 +255,8 @@ Every change is a saved version:
   password counts once and a locked account is told how to unlock; a save on an out-of-date copy
   merges; a new order goes requester › Jonna › VP › company › President with reminders scheduled
   and stopped; drafts save, reopen and send; an approved expense invoice queues the accounts
-  payable email with its PDF and Jonna copied; the Expenses phone app opens.
+  payable email with its PDF and Jonna copied; a company's copy list is saved from Company Details and
+  copied on its own invoice emails only (CN-367); the Expenses phone app opens.
 - **Accessibility** (CN-226, Dec 6, 2026, version 20261206a): every page each kind of person sees, in
   light and dark, the phone Expenses app and the review page are scanned with **axe-core** (a pinned
   dev dependency, run inside the page by `axeScan()` in `tests/run.js`; WCAG 2.1 A and AA rules:
@@ -361,10 +362,23 @@ change. (Moved out of the flow on Nov 10, 2026.)
 | Order sent to the company (on the VP's approval) | The company's signer | Jonna |
 | Reminders 1, 2 and 3 weeks later; "still not accepted" at 4 weeks | The signer; then Jonna | |
 | Accepted, ready for approval | The President | Jonna |
-| Invoice and expense steps (received, approved, sent back, paid; hours sent back) | The company / contractor | |
+| Invoice and expense steps (received, approved, sent back, paid; hours sent back) | The company / contractor | The company's **Who Is Copied on the Invoice Emails** list, on the invoice ones |
 | **Invoice to Process**, with the invoice PDF attached | MBA Accounts Payable (Accounts.Payable@mortgagebankers.org) | Jonna |
 
 When a company accepts or asks a question, the portal strikes that order off its waiting reminders.
+
+**People copied on a company's invoice emails (CN-367, Dec 7, 2026, version 20261207c).** Each company
+can have a list of addresses, kept with its details (`revisions/<slug>.json` › `details.copyTo`) and edited
+by MISMO in **Company Details › Who Is Copied on the Invoice Emails** (commas between addresses; a bad
+address is refused; it is carried forward on every later details save and never goes into the hours-only
+copy). `withCompanyCopies(C, notice)` adds them to the notice's existing `cc` (several addresses joined
+with `;`, as `to` already is; nobody twice, nobody already in `to`) on the company's own invoice notices
+only: `invoice-received`, `invoice-approved` (hours and expense), `expense-invoice-returned`,
+`invoice-question` and `invoice-paid`. Never on `invoice-submitted`/`claim-submitted` (to Jonna) or
+`invoice-to-payable` (to AP, Jonna copied), and never on another company's notice: the list lives in the
+one company's file and is read from the same company the notice is about. The Send Notifications flow
+needs no change, since it already sends `cc`.
+The lists themselves are data and live only in each company's data repository, never here.
 
 The flow sends exactly one AP email per invoice-to-payable notice (Invoice to Process, Jonna cc'd); it has no second send step of its own wording ("MISMO vendor bill - ..." / "Invoice for Payment" was removed under CN-131, Dec 1, 2026).
 

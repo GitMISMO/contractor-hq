@@ -14,7 +14,7 @@ actualize, trex, falcon, trudigital, vianteye) and in four Team HQ records.
 | --- | --- | --- |
 | `orders/<slug>.json` | Company signers, contractors, MISMO's VP and President | Name, work email, job title; for contractors their rate type, active dates and time-manager flag. Letters carry the company's business mailing address |
 | `orders-public/<slug>.json` | Contractors | Name, work email, active dates (the rate-free copy) |
-| `revisions/<slug>.json` | Contractors added in the portal; staff who changed things | Name, work email, who added or changed what and when |
+| `revisions/<slug>.json` | Contractors added in the portal; staff who changed things; people the company asked to have copied on its invoice emails (`details.copyTo`, CN-367) | Name, work email, who added or changed what and when |
 | `signatures/<slug>.json` | Company signers, the VP, the President, staff reviewers | Name, title, work email and the time of each acceptance, question, decision and approval |
 | `hours/<person>-fy<year>.json`, `hours/receipts/` | Contractors | Name, work email, weekly hours, time away, expenses and receipt files; who entered each change |
 | `invoices/<slug>.json`, `invoices/files/` | Company signers, staff | Who submitted, approved or sent back each invoice; the invoice PDFs |

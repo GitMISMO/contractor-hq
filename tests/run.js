@@ -1221,6 +1221,62 @@ function tracked(dir) {
     expect(/^Invoice to Process/.test(ap.title || ''), 'the accounts payable email is not titled Invoice to Process');
   });
 
+  /* CN-367 (Dec 7, 2026): people a company asks to have copied on its invoice
+     emails. Kept with the company's details, edited by MISMO, carried in the
+     notice's cc, and never on another company's email. */
+  const hasCopies = read(path.join(DIR, 'index.html')).indexOf('function withCompanyCopies') >= 0;
+  await check('A company\'s invoice emails copy the people in its details, and only its own', async () => {
+    if (!hasCopies) return;
+    const store = mkStore();
+    let s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500); await nav(s.page, 'Company Details');
+    await s.page.click('[data-panel="cd-row-northwind"]'); await wait(s, 500);
+    const field = '#panel-body .cdf[data-p="cd-northwind"][data-k="copyto"]';
+    expect(!!(await s.page.$(field)), 'Company Details has no Who Is Copied field for Northwind');
+    const setAndSave = v => s.page.evaluate(([f, v]) => {
+      document.querySelector(f).value = v;
+      document.querySelector('#panel-body .cd-go[data-slug="northwind"]').click();
+    }, [field, v]);
+    await setAndSave('not-an-address'); await wait(s, 800);
+    expect(!(((store.S['so-northwind|revisions/northwind.json'] || {}).details || {}).copyTo), 'a bad address was saved');
+    await setAndSave('Chip@Northwind.test, chip@northwind.test; dana@northwind.test'); await wait(s, 2000);
+    const d = ((store.S['so-northwind|revisions/northwind.json'] || {}).details) || {};
+    expect(JSON.stringify(d.copyTo) === JSON.stringify(['chip@northwind.test', 'dana@northwind.test']), 'the copy list was saved as ' + JSON.stringify(d.copyTo));
+    expect(!(((store.S['so-bluebird|revisions/bluebird.json'] || {}).details || {}).copyTo), 'Bluebird got Northwind\'s copy list');
+    const pub = JSON.stringify(store.S['so-northwind|orders-public/northwind.json'] || {});
+    expect(pub.indexOf('chip@northwind.test') < 0, 'the copy list leaked into the hours-only copy');
+    noErrors(s.errs, 'company details'); await s.close();
+
+    /* An hours invoice, like TD-50: sent by the signer, approved by MISMO. */
+    store.S['so-northwind|hours/casey-c-fy2027.json'] = { person: 'Casey Contractor', slug: 'casey-c',
+      fiscalYear: 'FY 2027', expenses: [],
+      weeks: [{ weekEnding: '11/13/26', state: 'submitted', submittedAt: '2026-11-13T12:00:00Z', rows: { n1: { hours: 10 } } }] };
+    s = await open(opts({ who: 'sam', store }));
+    await wait(s, 3000); await nav(s.page, 'My Invoices'); await wait(s, 800);
+    await s.page.setInputFiles('#inv-file', path.join(__dirname, 'sample-invoice.pdf')); await wait(s, 2500);
+    await s.page.fill('#inv-num', 'TEST-CC-1'); await s.page.fill('#inv-total', '1.23'); await wait(s, 400);
+    if (await s.page.$('#inv-note')) { await s.page.fill('#inv-note', 'A made-up adjustment'); await wait(s, 400); }
+    await s.page.click('#inv-go'); await wait(s, 3000);
+    noErrors(s.errs, 'company invoice'); await s.close();
+    s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500); await nav(s.page, 'Invoices');
+    const okBtns = await s.page.evaluate(() => { const b = document.querySelectorAll('[data-ivok]'); if (b[0]) b[0].click(); return b.length; });
+    expect(okBtns === 1, 'expected one invoice to approve, found ' + okBtns);
+    await wait(s, 1500);
+    noErrors(s.errs, 'approving'); await s.close();
+    const all = notices(store, 'northwind');
+    const rec = all.find(n => n.kind === 'invoice-received');
+    expect(rec && /chip@northwind\.test/.test(rec.cc || '') && /dana@northwind\.test/.test(rec.cc || ''), 'Invoice received is not copied: ' + JSON.stringify(rec && rec.cc));
+    const ok = all.find(n => n.kind === 'invoice-approved');
+    expect(ok && (ok.cc || '').split(';').sort().join(';') === 'chip@northwind.test;dana@northwind.test', 'Invoice Approved is not copied: ' + JSON.stringify(ok && ok.cc));
+    const ap = all.find(n => n.kind === 'invoice-to-payable');
+    expect(ap && ap.cc === 'jcritchley@mismo.org', 'the accounts payable email picked up the company\'s copies: ' + JSON.stringify(ap && ap.cc));
+    const sub = all.find(n => n.kind === 'invoice-submitted');
+    expect(sub && !sub.cc, 'MISMO\'s own "submitted" email picked up the company\'s copies');
+    const blue = JSON.stringify(notices(store, 'bluebird'));
+    expect(blue.indexOf('northwind.test') < 0, 'a Bluebird email carries a Northwind address');
+  });
+
   /* Service Orders as one page, and the past years from Smartsheet (16 Nov 2026).
      Versions before 20261116c do not have it, so these pass as not applicable there. */
   const hasPast = read(path.join(DIR, 'index.html')).indexOf('function joinNoRepeat') >= 0;

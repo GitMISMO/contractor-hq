@@ -1225,6 +1225,35 @@ function tracked(dir) {
      emails. Kept with the company's details, edited by MISMO, carried in the
      notice's cc, and never on another company's email. */
   const hasCopies = read(path.join(DIR, 'index.html')).indexOf('function withCompanyCopies') >= 0;
+  /* TREX, 11 Dec 2026: Tessa was added in the portal, her orders ticked later, and a save of
+     the company's details rebuilt the hours copy without them — her My Hours went empty. */
+  await check('Orders ticked for somebody added in the portal reach them, and survive a save', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('BEFORE the changes below, not after (TREX') < 0) return;
+    const store = mkStore();
+    store.S['so-northwind|revisions/northwind.json'] = { revisions: [], company: 'northwind', details: {
+      people: { 'erin-e': { orders: ['n2'] } },
+      added: [{ slug: 'erin-e', name: 'Erin Example', email: 'erin@northwind.test', orders: [], logsTime: true,
+        expenses: false, fullAccess: false, canInvoice: false, activeFrom: '10/01/26' }] } };
+    const s = await open(opts({ who: 'admin', store }));
+    await wait(s, 3500); await nav(s.page, 'Company Details');
+    await s.page.click('[data-panel="cd-row-northwind"]'); await wait(s, 500);
+    const ticked = await s.page.evaluate(() => {
+      const row = [...document.querySelectorAll('#panel-body .row')].find(r => /Erin Example/.test((r.querySelector('.row-h') || {}).textContent || ''));
+      return row ? [...row.querySelectorAll('input.cdo')].filter(c => c.checked).map(c => c.value) : null;
+    });
+    expect(JSON.stringify(ticked) === '["n2"]', 'the added person\'s ticked orders do not show: ' + JSON.stringify(ticked));
+    // Any change to the details rebuilds the hours copy, as Dillon's end date did for TREX.
+    await s.page.evaluate(() => {
+      document.querySelector('#panel-body .cdf[data-p="cd-northwind"][data-k="copyto"]').value = 'chip@northwind.test';
+      document.querySelector('#panel-body .cd-go[data-slug="northwind"]').click();
+    });
+    await wait(s, 2500);
+    const pub = (store.S['so-northwind|orders-public/northwind.json'] || {}).people || [];
+    const erin = pub.filter(p => p.slug === 'erin-e')[0];
+    expect(erin && JSON.stringify(erin.orders) === '["n2"]', 'saving the details dropped the added person\'s orders from the hours copy: ' + JSON.stringify(erin) + ' built ' + (store.S['so-northwind|orders-public/northwind.json'] || {}).builtOn + ' people ' + pub.map(p => p.slug).join(','));
+    noErrors(s.errs, 'company details'); await s.close();
+  });
+
   await check('A company\'s invoice emails copy the people in its details, and only its own', async () => {
     if (!hasCopies) return;
     const store = mkStore();

@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-11
+
+- Orders ticked for somebody added in Contractor HQ now reach them, and a save of the company's details keeps them (TREX: Tessa was added in the portal and her orders ticked later; the ticks were applied before she was in the list, so they never reached her, and saving TREX's details on Dec 7 rebuilt her hours-only copy without them — her My Hours said no service order was set up). Her hours copy was restored by hand the same day [20261211a]
+
 ## 2026-12-07
 
 - A company can have people copied on its invoice emails (CN-367: a company asked that a colleague be copied on the Invoice Approved email). Company Details has a new Who Is Copied on the Invoice Emails box for each company; everyone in it is copied on that company's invoice emails (received, approved, expense invoice approved or sent back, question, paid), and never on another company's. Accounts payable's Invoice to Process email and MISMO's own emails are unchanged [20261207c]

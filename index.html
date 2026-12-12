@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261207c">
+<meta name="so-version" content="20261212a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -2465,6 +2465,27 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
     return Object.keys(HEALTH).map(function (k) { return HEALTH[k]; })
       .sort(function (a, b) { return (a.level === b.level ? 0 : a.level === 'Problem' ? -1 : 1) || (a.since < b.since ? -1 : 1); });
   }
+  /* Page errors (CN-473, orders-errs, Dec 12, 2026): a script error or an unhandled
+     promise failure on a person's screen goes on System Health as a Problem, never
+     a pop-up. One line per distinct message, at most 20 lines per page load. */
+  var ERRS = 0;
+  function pageError(msg, where) {
+    msg = String(msg || '').replace(/\s+/g, ' ').slice(0, 160);
+    if (!msg || /^Script error\.?$/i.test(msg) || /ResizeObserver loop/i.test(msg)) return;
+    var id = 'page-error:' + msg;
+    if (!HEALTH[id]) { if (ERRS >= 20) return; ERRS++; }
+    health('Problem', id, 'A screen here hit an error: ' + msg + (where ? ' (' + where + ')' : '') + '.',
+      'Open the page again; if it keeps happening, tell the person who builds this page.');
+  }
+  window.addEventListener('error', function (ev) {
+    if (ev && ev.target && ev.target !== window) return;
+    var w = ev && ev.filename ? String(ev.filename).split('/').pop() + ':' + (ev.lineno || 0) : '';
+    pageError(ev && ev.message, w);
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    pageError('Unhandled: ' + (r && r.message ? r.message : r), '');
+  });
   function pause(body, retryAfter) {
     var until = resetOf(body, retryAfter) || (Date.now() + PAUSE_MS);
     if (until > PAUSED_UNTIL) PAUSED_UNTIL = until;
@@ -4783,6 +4804,17 @@ window.H = (function () {
       if (o.salutation) l.salutation = o.salutation;
       if (o.signer) l.signer = Object.assign({}, l.signer || {}, o.signer);
     });
+    /* People added in the portal rather than by the generator. Appended, never
+       merged over an existing record, and never twice.
+       ⚠ BEFORE the changes below, not after (TREX, 11 Dec 2026). Tessa was added in
+       the portal and her orders ticked later; the ticks were applied while she was not
+       in the list yet, so they never reached her. Saving TREX's details on 7 Dec rebuilt
+       the hours copy from that, and Tessa's My Hours lost every order. */
+    (d.added || []).forEach(function (a) {
+      if (!a || !a.slug) return;
+      if ((F.people || []).some(function (x) { return x.slug === a.slug; })) return;
+      F.people = (F.people || []).concat([JSON.parse(JSON.stringify(a))]);
+    });
     (F.people || []).forEach(function (p) {
       var o = (d.people || {})[p.slug];
       if (!o) return;
@@ -4801,13 +4833,6 @@ window.H = (function () {
          name is on historic orders and weekly rows, and removing it would
          orphan every one of them. */
       if (o.activeTo != null) p.activeTo = o.activeTo || null;
-    });
-    /* People added in the portal rather than by the generator. Appended, never
-       merged over an existing record, and never twice. */
-    (d.added || []).forEach(function (a) {
-      if (!a || !a.slug) return;
-      if ((F.people || []).some(function (x) { return x.slug === a.slug; })) return;
-      F.people = (F.people || []).concat([JSON.parse(JSON.stringify(a))]);
     });
     /* Everybody at this company may log against every order, because they
        cover for each other. What is NORMALLY theirs stays on the person
@@ -16255,6 +16280,7 @@ function loadCompanyCore(slug) {
       + blk('System Health (Only You See It)', steps([
         '<b>Setup › System Health</b> is one quiet line, shown only to you. Problems in the background are listed there instead of popping up on anybody\u2019s screen (CN-120).',
         'Each line says whether it is a <b>Problem</b> or a <b>Warning</b>, what is wrong, since when, and what fixes it: the email flow not sending emails that have been due for over three hours, the Certification Management System\u2019s reviews file not reading, GitHub\u2019s hourly limit, the relay refusing a folder, or a file over 700 KB (70% of the relay\u2019s 1 MB limit for one file), named with its size, so it can be split before saves to it are refused.',
+        'An error on a screen here (a script that stopped, or a step that failed without anyone being told) is listed too, as a <b>Problem</b> with the error\u2019s words, so it can be fixed (CN-473). Nothing pops up for the person working.',
         'It covers what this page has seen since you opened it. Failed GitHub jobs and Power Automate runs are also emailed to you by the Failure Watcher.']))
       + blk('Filing an Executed MSA Extension', steps([
         'Open <b>Agreements</b> and find the company. Earlier agreements from Smartsheet are listed underneath, read only.',

@@ -1018,6 +1018,23 @@ function tracked(dir) {
     noErrors(s.errs); await s.close();
   });
 
+  /* CN-473 (Dec 12, 2026): a page error or an unhandled promise failure goes on System Health, never a pop-up. */
+  await check('Page errors go on System Health', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('CN-473') < 0) return;   // versions before 20261212a
+    const s = await open(opts({ who: 'admin' }));
+    await wait(s, 2500);
+    const out = await s.page.evaluate(() => {
+      window.dispatchEvent(new ErrorEvent('error', { message: 'Sample made-up failure', filename: 'https://x.test/index.html', lineno: 7 }));
+      window.dispatchEvent(new ErrorEvent('error', { message: 'Sample made-up failure', filename: 'https://x.test/index.html', lineno: 7 }));
+      window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' }));
+      return { list: window.MISMO_RELAY.healthList(), toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent) };
+    });
+    const hits = out.list.filter(h => /^page-error:/.test(h.id));
+    expect(hits.length === 1 && hits[0].level === 'Problem' && /Sample made-up failure/.test(hits[0].what), 'page error not one Problem line: ' + JSON.stringify(out.list));
+    expect(!out.toasts.length, 'a page error showed a pop-up: ' + JSON.stringify(out.toasts));
+    await s.close();
+  });
+
   /* CN-291 (Dec 6, 2026): storage watch. A file over 70% of the relay's 1 MB limit (716,800 bytes)
      is a Problem on System Health naming the file and its size, never a pop-up. */
   await check('A file near the relay\'s 1 MB limit shows on System Health', async () => {

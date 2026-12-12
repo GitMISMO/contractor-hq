@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-12
+
+- Errors on a screen here now go on System Health (Jonna's line in Setup) as a Problem, with the error's words, and never pop up for the person working (CN-473). [20261212a]
+
 ## 2026-12-11
 
 - Orders ticked for somebody added in Contractor HQ now reach them, and a save of the company's details keeps them (TREX: Tessa was added in the portal and her orders ticked later; the ticks were applied before she was in the list, so they never reached her, and saving TREX's details on Dec 7 rebuilt her hours-only copy without them — her My Hours said no service order was set up). Her hours copy was restored by hand the same day [20261211a]

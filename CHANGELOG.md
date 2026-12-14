@@ -4,6 +4,11 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-14
+
+- Contractor HQ never stops an invoice (Jonna: "I AM THE ONE THAT DECIDES if an invoice moves forward"). Only the PDF itself is needed. No hours on record, no total, no number (the file name stands in), a total that differs with no note, an expense invoice that differs, and a number used before all go through; MISMO sees them flagged (Number Used Before, No Total Given, Over Maximum Fee, Does Not Match). With every month invoiced, Send Another Invoice opens the form for the latest month, flagged Additional Invoice [20261214a]
+- Invoices (MISMO): who has not sent yet comes first as Outstanding, then Waiting for You; invoices already with accounts payable are folded away under one line. An invoice a company emails instead can be recorded under its Outstanding row (Record Their Invoice) and then approved like any other; recording it emails nobody [20261214a]
+
 ## 2026-12-12
 
 - Errors on a screen here now go on System Health (Jonna's line in Setup) as a Problem, with the error's words, and never pop up for the person working (CN-473). [20261212a]

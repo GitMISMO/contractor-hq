@@ -1458,7 +1458,7 @@ function tracked(dir) {
     // the taken-back rule still frees a review
     const back = [{ id: 'a', state: 'takenback', reviews: [{ key: '604|renewal|3' }] }];
     expect(P.prog(C, back).some(r => r.key === '604|renewal|3'), 'a review on a taken-back invoice should be offered again');
-    expect(/Nothing to Invoice Yet/.test(src) && /Invoicing Certification Reviews/.test(src), 'nothing ticked should read as nothing to invoice, and Help should say how');
+    expect(/Invoicing Certification Reviews/.test(src), 'Help should say how to invoice reviews');
     // 20261201b (Falcon, 1 Dec 2026): ticks survive a reload, a tick keeps the place, the whole row ticks
     if (src.indexOf('THE TICKS ARE KEPT') >= 0) {
       expect(/sessionStorage\.setItem\(INV\.rvFor/.test(src) && /rvTicksDrop\(\)/.test(src), 'ticks should be kept in the tab until the invoice goes');
@@ -1481,7 +1481,8 @@ function tracked(dir) {
     {
       expect(!fx.stops(c).length && c.some(x => x.key === 'reviewsUnread'), 'unreadable reviews must not stop the invoice: ' + JSON.stringify(c.map(x => x.key)));
       const c2 = fx.checks({ orders: [] }, [], '11/2026', exp, []);
-      expect(fx.stops(c2).some(x => x.key === 'nothing'), 'with reviews listed and none ticked, it should still wait for a tick');
+      // Jonna, 14 Dec 2026: nothing ticked is said, never a stop.
+      expect(c2.some(x => x.key === 'nothing') && !fx.stops(c2).length, 'with none ticked it should say so and still let the invoice go');
     }
     expect(/(exp|e)\.reviewsUnread = !!\(C\.reviewsWanted && \(C\.reviewsError \|\| !C\.reviewsFile\)\)/.test(src), 'the invoice screen must mark unreadable reviews');
   });
@@ -1529,7 +1530,8 @@ function tracked(dir) {
     await p.setInputFiles('#inv-file', path.join(__dirname, 'sample-invoice.pdf')); await wait(s, 2500);
     await p.fill('#inv-num', 'TEST-HR-1'); await p.fill('#inv-total', '1.23'); await wait(s, 400);
     expect(await p.evaluate(() => !!document.getElementById('inv-note')), 'a different total gives no box to write the note in');
-    expect(await p.evaluate(() => document.getElementById('inv-go').disabled), 'a different total with no note can be sent');
+    // Jonna, 14 Dec 2026: a different total goes with or without a note; the note box is there.
+    expect(!(await p.evaluate(() => document.getElementById('inv-go').disabled)), 'a different total with no note is stopped');
     await p.fill('#inv-note', 'An agreed adjustment'); await wait(s, 400);
     expect(!(await p.evaluate(() => document.getElementById('inv-go').disabled)), 'Submit stays off after the note is written');
     await p.click('#inv-go'); await wait(s, 3000);
@@ -1593,6 +1595,63 @@ function tracked(dir) {
     expect(r1 && r1.hours === 1.5 && r1['for'][0].hours === 1.5, 'the repaired row does not count the colleague\'s hours: ' + JSON.stringify(r1));
     expect(r2 && r2.hours === 2 && r2['for'] && r2['for'][0].person === 'Drew Doe', 'a colleague\'s hours were not added to the order: ' + JSON.stringify(r2));
     noErrors(s.errs); await s.close();
+  });
+
+  /* Jonna, 14 Dec 2026: "this system DOES NOT prevent invoices from being submitted ... YOU ARE
+     NOT THE GATEKEEPER of what is submitted EVER." Only the PDF itself is needed. */
+  await check('Nothing but the PDF itself ever stops an invoice: no hours, no total, no number, a used number', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('YOU ARE NOT THE GATEKEEPER') < 0) return;
+    const store = mkStore();
+    // No hours at all this month, and a number already used on an earlier invoice.
+    store.S['so-northwind|invoices/northwind.json'] = { invoices: [{ id: 'old1', number: 'TEST-9', period: '10/2026',
+      total: 100, state: 'paid', lines: [], submittedAt: '2026-11-05T12:00:00Z' }] };
+    const s = await open(opts({ who: 'sam', store }));
+    const p = s.page;
+    await wait(s, 3000); await nav(p, 'My Invoices'); await wait(s, 600);
+    expect(await p.evaluate(() => document.getElementById('inv-go').disabled), 'Submit is on with no PDF attached');
+    await p.setInputFiles('#inv-file', path.join(__dirname, 'sample-invoice.pdf')); await wait(s, 2500);
+    await p.fill('#inv-num', ''); await p.fill('#inv-total', ''); await wait(s, 400);
+    expect(!(await p.evaluate(() => document.getElementById('inv-go').disabled)), 'no hours, no total and no number stop the invoice');
+    await p.fill('#inv-num', 'TEST-9'); await wait(s, 300);
+    await p.click('#inv-go'); await wait(s, 3000);
+    const ivs = ((store.S['so-northwind|invoices/northwind.json'] || {}).invoices || []);
+    const iv = ivs.filter(x => x.id !== 'old1')[0];
+    expect(iv, 'the invoice was not sent');
+    expect(iv && iv.numberUsedBefore === true && iv.total === null, 'the used number and missing total are not flagged: ' + JSON.stringify(iv));
+    noErrors(s.errs); await s.close();
+    const a = await open(opts({ who: 'admin', store }));
+    await wait(a, 4000); await nav(a.page, 'Invoices'); await wait(a, 800);
+    const at = await a.page.evaluate(() => document.querySelector('.psec.current').innerText);
+    expect(/Number Used Before/i.test(at) && /No Total Given/i.test(at), 'Jonna is not flagged about the used number and the missing total');
+    noErrors(a.errs); await a.close();
+  });
+
+  /* Jonna, 14 Dec 2026: an invoice a company emailed instead is recorded by MISMO, then approved. */
+  await check('MISMO can record an invoice a company emailed, and it waits for approval', async () => {
+    if (read(path.join(DIR, 'index.html')).indexOf('function wireRecordInvoice') < 0) return;
+    const store = mkStore();
+    store.S['so-northwind|hours/casey-c-fy2027.json'] = { person: 'Casey Contractor', slug: 'casey-c', fiscalYear: 'FY 2027', expenses: [],
+      weeks: [{ weekEnding: '11/13/26', state: 'submitted', submittedAt: '2026-11-13T12:00:00Z', rows: { n1: { hours: 10, thisWeek: 'Sample note' } } }] };
+    const a = await open(opts({ who: 'admin', store }));
+    const p = a.page;
+    await wait(a, 4000); await nav(p, 'Invoices'); await wait(a, 800);
+    const box = '[data-recinv^="northwind|"]';
+    expect(!!(await p.$(box)), 'Not In Yet has no way to record their invoice');
+    await p.evaluate(b => { const r = document.querySelector(b).closest('.row'); if (r && !r.classList.contains('open')) r.querySelector('.row-h').click(); }, box);
+    await wait(a, 300);
+    await p.setInputFiles(box + ' .rec-file', path.join(__dirname, 'sample-invoice.pdf'));
+    await p.fill(box + ' .rec-num', 'TEST-REC-1'); await p.fill(box + ' .rec-total', '1100');
+    await p.click(box + ' [data-recgo]'); await wait(a, 3500);
+    const ivs = ((store.S['so-northwind|invoices/northwind.json'] || {}).invoices || []);
+    const iv = ivs.filter(x => x.number === 'TEST-REC-1')[0];
+    expect(iv && iv.recordedByMismo && iv.state === 'submitted' && iv.total === 1100 && iv.lines.length === 1 && iv.file,
+      'the recorded invoice is not saved like a company\'s own: ' + JSON.stringify(iv));
+    const pdfs = Object.keys(store.S).filter(k => /^so-northwind\|invoices\/files\//.test(k));
+    expect(pdfs.length === 1, 'the PDF was not stored');
+    const txt = await p.evaluate(() => document.querySelector('.psec.current').textContent);
+    expect(/TEST-REC-1/.test(txt) && /Approve and Send to Accounts Payable/i.test(txt), 'the recorded invoice is not waiting for approval: ' + txt.slice(0, 300).replace(/\s+/g, ' '));
+    expect(notices(store, 'northwind').length === 0, 'recording it sent an email');
+    noErrors(a.errs); await a.close();
   });
 
   await check('Staff: one Service Orders page with every order, past years read only', async () => {

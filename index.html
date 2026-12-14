@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261212a">
+<meta name="so-version" content="20261214a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -1548,6 +1548,10 @@ body.railmini .railout{justify-content:center;padding:11px 0 8px}
 td .meterwrap{margin:0}
 td .meter{min-width:0}
 
+/* Invoices already with accounts payable: out of the way, one click to open. */
+details.donebox{margin:18px 0 0;border:1px solid var(--line,#d5e2ed);border-radius:4px;background:var(--card,#fff)}
+details.donebox>summary{cursor:pointer;padding:10px 14px;font-weight:600;color:var(--ink-2,#456179)}
+details.donebox[open]>summary{border-bottom:1px solid var(--line,#d5e2ed)}
 /* ---- the cover split ----------------------------------------------------
    Folded away by default and opened by a plain text link, because on a normal
    week there is nothing to say here and it must not read like a required
@@ -5275,82 +5279,61 @@ window.H = (function () {
         say: 'Attach the expense invoice you are sending for this report and it will be checked ' +
              'against the report.' };
     }
+    /* Jonna, 14 Dec 2026: nothing but the PDF itself ever stops an invoice. */
     if (up.total == null || up.total === '') {
-      return { key: 'needtotal', label: 'The Total Is Still Needed', tone: 'warn', can: false,
-        say: 'The portal could not find the total on this PDF. Type it and it will be checked ' +
-             'the same way.' };
+      return { key: 'ready', label: 'Ready to Send', tone: '', can: true, diff: null,
+        say: 'Send it when you are ready. Put the total in if you can \u2014 MISMO checks it when it approves it.' };
     }
     var diff = Math.round((Number(up.total) - claim.total) * 100) / 100;
     if (Math.abs(diff) < 0.005) {
       return { key: 'matches', label: 'It Matches', tone: 'good', can: true, diff: 0,
         say: 'It agrees with the expense report to the cent.' };
     }
-    return { key: 'note', label: 'Needs a Note', tone: 'warn',
-      can: !!(up.note && String(up.note).trim()), diff: diff,
+    return { key: 'note', label: 'Ready to Send', tone: 'warn', can: true, diff: diff,
       say: 'Your invoice is ' + money(Math.abs(diff)) + (diff > 0 ? ' more' : ' less') +
-           ' than the ' + money(claim.total) + ' on the expense report. <b>One line saying what it is</b> ' +
-           'and it can go.' };
+           ' than the ' + money(claim.total) + ' on the expense report. It can still go \u2014 ' +
+           '<b>a line in the note saying why</b> helps MISMO approve it.' };
   }
 
   /* The five outcomes on screen, decision 36. One answer, so the button and
      the message can never disagree about whether this can be sent. */
   function invoiceOutcome(exp, checks, up) {
-    var stops = invoiceStops(checks);
-    /* ⚠ JONNA, 2 DEC 2026: "just let her submit and I'll figure out the rest later."
-       A firm paid per review can send its invoice as soon as its PDF and total are in,
-       whatever is or is not ticked. Jonna checks it when she approves it, and records
-       the reviews it covers there. */
-    if (exp && exp.reviewsOnly && up && up.file && !up.tooBig) {
-      if (up.total == null || up.total === '') {
-        return { key: 'ready', label: 'Ready to Send', tone: '', can: true, diff: null,
-          say: 'Send it when you are ready. Put the total in if you can, and name the reviews it covers ' +
-            'in the note if they are not ticked above. MISMO checks it when it approves it.' };
-      }
-      var d0 = Math.round((Number(up.total) - exp.total) * 100) / 100;
-      var same = Math.abs(d0) < 0.005;
-      return { key: same ? 'matches' : 'ready', label: same ? 'It Matches' : 'Ready to Send',
-        tone: same ? 'good' : '', can: true, diff: same ? 0 : d0,
-        say: same ? 'Every figure agrees. Nothing to explain.'
-          : 'Send it when you are ready. If the reviews it covers are not ticked above, name them in ' +
-            'the note (company, certification, initial or renewal). MISMO checks them when it approves it.' };
-    }
-    /* Nothing to bill yet is not a fault, and should not read like one (Falcon, 1 Dec 2026). */
-    if (stops.length && stops.every(function (c) { return c.key === 'nothing'; })) {
-      return { key: 'nothing', label: 'Nothing to Invoice Yet', tone: '', can: false,
-        say: exp && exp.reviewsOnly ? 'Tick the reviews you are billing and it can go.'
-          : 'Nothing has been submitted for this period yet.' };
-    }
-    if (stops.length) {
-      return { key: 'cannot', label: 'Cannot Be Submitted', tone: 'bad', can: false,
-        say: 'Something has to be sorted before this period can be invoiced.' };
-    }
+    /* ⚠ JONNA, 14 DEC 2026: "this system DOES NOT prevent invoices from being submitted.
+       I AM THE ONE THAT DECIDES if an invoice moves forward or not - that's the whole point
+       of my approval. YOU ARE NOT THE GATEKEEPER of what is submitted EVER."
+       So nothing here stops a send except the invoice itself not being there: no PDF, or a
+       file too big to store. Everything else is said, and flagged to Jonna, and the invoice
+       goes. Phoenix held its November invoice for eleven days because an earlier version
+       said "Cannot Be Submitted" when an order went over its maximum fee. */
     if (up && up.tooBig) {
       return { key: 'toobig', label: 'That File Was Not Accepted', tone: 'bad', can: false,
         say: up.tooBig };
     }
     if (!up || !up.file) {
       return { key: 'needfile', label: 'Your Invoice Is Needed', tone: '', can: false,
-        say: 'Everything here agrees with what MISMO holds. Attach your invoice PDF and it ' +
-             'will be checked against it.' };
+        say: 'Attach your invoice PDF and it can go.' };
+    }
+    if (exp && exp.extra) {
+      return { key: 'ready', label: 'Ready to Send', tone: '', can: true, diff: null,
+        say: 'This goes to MISMO as another invoice for ' + esc(H.periodLabel(exp.extra)) +
+          '. Say in the note what it covers. MISMO checks it when it approves it.' };
     }
     if (up.total == null || up.total === '') {
-      return { key: 'needtotal', label: 'The Total Is Still Needed', tone: 'warn', can: false,
-        say: 'The portal could not find the total on this PDF. Type it and it will be checked ' +
-             'the same way. This is the only figure it ever asks for \u2014 the lines are ' +
-             'already known from the hours your people have submitted.' };
+      return { key: 'ready', label: 'Ready to Send', tone: '', can: true, diff: null,
+        say: 'Send it when you are ready. Put the total in if you can \\u2014 MISMO checks it when it ' +
+          'approves it.' };
     }
-    var diff = Math.round((Number(up.total) - exp.total) * 100) / 100;
+    var diff = Math.round((Number(up.total) - (exp ? exp.total : 0)) * 100) / 100;
     if (Math.abs(diff) < 0.005) {
       return { key: 'matches', label: 'It Matches', tone: 'good', can: true, diff: 0,
         say: 'Every figure agrees. Nothing to explain.' };
     }
-    return { key: 'note', label: 'Needs a Note', tone: 'warn',
-      can: !!(up.note && String(up.note).trim()), diff: diff,
+    return { key: 'note', label: 'Ready to Send', tone: 'warn', can: true, diff: diff,
       say: 'Your invoice is ' + money(Math.abs(diff)) + (diff > 0 ? ' more' : ' less') +
-           ' than the ' + money(exp.total) + (exp.reviewsOnly ? ' of certification reviews' : exp.reviewsTotal ? ' of time and certification reviews' : ' of time') + ' MISMO holds for this month. That can be ' +
-           'perfectly ' +
-           'right \u2014 an expense, an agreed adjustment, a credit. <b>One line saying what ' +
-           'it is</b> and it can go.' };
+           ' than the ' + money(exp ? exp.total : 0) + (exp && exp.reviewsOnly ? ' of certification reviews'
+             : exp && exp.reviewsTotal ? ' of time and certification reviews' : ' of time') +
+           ' MISMO holds for this month. It can still go \\u2014 <b>a line in the note saying why</b> ' +
+           'helps MISMO approve it.' };
   }
 
   /* An invoice number used twice is how something gets paid twice. */
@@ -5376,15 +5359,13 @@ window.H = (function () {
         'invoice PDF and name them in the note</b> (company, certification, initial or renewal). ' +
         'MISMO records them against your invoice when it approves it.' });
   } else if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length && exp.reviewsOnly) {
-    out.push({ stop: true, key: 'nothing',
-      say: 'No certification reviews are ticked yet. <b>Tick the box in the Bill column</b> beside each ' +
-        'review you are billing in the <a href="#" data-go-rv>list above</a> \u2014 finished or still in ' +
-        'progress \u2014 and the invoice can go.' });
+    out.push({ stop: false, key: 'nothing',
+      say: 'No certification reviews are ticked. Tick the ones you are billing in the ' +
+        '<a href="#" data-go-rv>list above</a>, or name them in the note \u2014 either way the invoice can go.' });
   } else if (!exp.lines.length && !exp.expensesTotal && !(exp.reviews || []).length) {
-      out.push({ stop: true, key: 'nothing',
-        say: 'No time has been submitted for ' + esc(H.periodLabel(period)) + ' yet, so there is ' +
-             'nothing to invoice. Hours are billable as soon as they are submitted — nobody has ' +
-             'to approve them first.' });
+      out.push({ stop: false, key: 'nothing',
+        say: 'MISMO has no time submitted for ' + esc(H.periodLabel(period)) + '. Your invoice can ' +
+             'still go \u2014 say in the note what it covers.' });
     }
     if (exp.notApproved) {
       out.push({ stop: false, key: 'notApproved',
@@ -9253,10 +9234,30 @@ function loadCompanyCore(slug) {
   function invoiceExp(C, files, period, invoices) {
     var e = expectedInvoice(C.F, files, period, reviewsPicked(C, invoices));
     e.reviewsUnread = !!(C.reviewsWanted && (C.reviewsError || !C.reviewsFile));
+    if (INV.extraFor === (C && C.slug) && INV.extraPeriod === period) e.extra = period;
     return e;
   }
+  /* ⚠ Another invoice for a month already invoiced (Jonna, 14 Dec 2026: the system never
+     stops an invoice). With every month invoiced there used to be no form at all, so a
+     firm with something more to bill — reviews finished after its invoice went, an
+     adjustment — could not send it. Send Another Invoice opens the form for the latest
+     month; MISMO sees it marked Additional Invoice and decides. */
+  function lastInvoicedPeriod(invoices) {
+    var best = '', bk = -1;
+    (invoices || []).forEach(function (iv) {
+      if (!iv || iv.kind === 'expenses' || !iv.period) return;
+      if ((iv.state || 'submitted') === 'takenback') return;
+      var q = /^(\d{1,2})\/(\d{4})$/.exec(iv.period); if (!q) return;
+      var k = (+q[2]) * 12 + (+q[1]);
+      if (k > bk) { bk = k; best = iv.period; }
+    });
+    return best || H.priorPeriod(new Date());
+  }
+  function extraPeriodFor(C) { return (INV.extraFor === (C && C.slug)) ? INV.extraPeriod : ''; }
   function invoicesSection(C, files, invoices, period) {
     var F = C.F;
+    var extra = !period && extraPeriodFor(C);
+    if (extra) period = extra;
     INV.list = invoices || [];
     /* ⚠ What was typed belongs to ONE company and month. Switching company in View As
        carried the last company's PDF, number and total onto the next one's screen. */
@@ -9269,8 +9270,9 @@ function loadCompanyCore(slug) {
     if (!period) {
       return '<p class="lede">Your invoices to MISMO, and what the portal makes of them before ' +
         'you send one.</p>' +
-        '<p class="empty"><b>Nothing to invoice for hours.</b> Every period with approved hours ' +
-        'on it has been invoiced. The next one opens on the 1st.</p>' +
+        '<p class="empty"><b>Every month with hours on it has been invoiced.</b> The next one opens ' +
+        'on the 1st. Something more to bill? <button class="gobtn ghost" type="button" ' +
+        'data-inv-extra="' + esc(lastInvoicedPeriod(invoices)) + '">Send Another Invoice</button></p>' +
       (rvWaiting.length
         ? '<p class="fineprint"><b>' + rvWaiting.length +
           (rvWaiting.length === 1 ? ' finished certification review is' : ' finished certification reviews are') +
@@ -9625,6 +9627,14 @@ function loadCompanyCore(slug) {
 
   function wireInvoices(C, files, invoices, period) {
     function refresh() { HRS.files = null; hoursHome(); }
+    document.querySelectorAll('[data-inv-extra]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        INV.extraFor = C.slug; INV.extraPeriod = b.getAttribute('data-inv-extra');
+        refresh();
+      });
+    });
+    var extra = !period && extraPeriodFor(C);
+    if (extra) period = extra;
     var say = document.getElementById('inv-say');
     function note(msg, bad) {
       if (!say) return;
@@ -9872,9 +9882,9 @@ function loadCompanyCore(slug) {
           var up = (INV.claimUp && INV.claimUp.i === i) ? INV.claimUp : null;
           var out = claimOutcome(claim, up, invoices);
           if (!out.can) { toast(out.label, 'warn'); return; }
-          if (numberUsed(invoices, up.number)) {
-            toast('Invoice ' + up.number + ' has already been sent.', 'warn'); return;
-          }
+          /* Jonna, 14 Dec 2026: a number used before is flagged to her, never refused. */
+          if (!up.number && up.name) up.number = String(up.name).replace(/\.pdf$/i, '').slice(0, 40);
+          var claimNumAgain = numberUsed(invoices, up.number);
           b.disabled = true; b.textContent = 'Sending\u2026';
           var at = new Date().toISOString();
           var id = 'xc' + Date.now().toString(36);
@@ -9892,8 +9902,9 @@ function loadCompanyCore(slug) {
                   trips: claim.trips || [],
                   number: up.number || '', date: H.print(new Date()),
                   period: H.periodOfWeek(claim.items[0] && claim.items[0].date) || '',
-                  total: Number(up.total), approvedTotal: claim.total,
-                  diff: Math.round((Number(up.total) - claim.total) * 100) / 100,
+                  total: (up.total == null || up.total === '') ? null : Number(up.total), approvedTotal: claim.total,
+                  diff: (up.total == null || up.total === '') ? null : Math.round((Number(up.total) - claim.total) * 100) / 100,
+                  numberUsedBefore: !!claimNumAgain,
                   note: up.note || '', file: path,
                   items: claim.items.map(function (e) {
                     return { id: e.id, slug: e.slug, person: e.person, date: e.date,
@@ -9913,7 +9924,7 @@ function loadCompanyCore(slug) {
             .then(function () {
               return notify(C.slug, {
                 kind: 'claim-submitted', company: C.F.company,
-                invoice: up.number || '', summit: claim.summit, total: Number(up.total),
+                invoice: up.number || '', summit: claim.summit, total: (up.total == null || up.total === '') ? null : Number(up.total),
                 who: who().name,
                 said: C.F.company + ' has submitted an expense invoice for ' + claimTitle(claim) +
                       (claim.reportId ? ' (report ' + claim.reportId + ')' : '') + '.',
@@ -9939,18 +9950,13 @@ function loadCompanyCore(slug) {
     if (go) go.addEventListener('click', function () {
       keepFields();
       var up = INV.up || {};
-      /* Jonna, 2 Dec 2026: nothing stops a firm paid per review sending its invoice. With no
-         number typed, the PDF's own file name stands in for it. */
-      if (!up.number && C.F && (C.F.orders || []).some(function (o) { return perReviewOrder(o); }) && up.name) {
-        up.number = String(up.name).replace(/\.pdf$/i, '').slice(0, 40);
-      }
-      if (!up.number) { toast('The invoice number is needed \u2014 it is what MISMO quotes back.', 'warn'); return; }
-      /* ⚠ Two invoices with one number is how something gets paid twice. */
-      if (numberUsed(invoices, up.number)) {
-        toast('Invoice ' + up.number + ' has already been sent. Two invoices with one number is ' +
-          'how something gets paid twice \u2014 use the number on this one.', 'warn');
-        return;
-      }
+      /* ⚠ Jonna, 14 Dec 2026: nothing but the PDF itself ever stops an invoice. With no
+         number typed, the PDF's own file name stands in for it; a number used before goes
+         through and is flagged to Jonna (two invoices with one number is how something gets
+         paid twice, so she is the one who decides). */
+      if (!up.number && up.name) up.number = String(up.name).replace(/\.pdf$/i, '').slice(0, 40);
+      if (!up.number) up.number = 'No number';
+      var numAgain = numberUsed(invoices, up.number);
       var exp = invoiceExp(C, files, period, invoices);
       var ckAll = invoiceChecks(C.F, files, period, exp, invoices);
       var out = invoiceOutcome(exp, ckAll, up);
@@ -9972,9 +9978,11 @@ function loadCompanyCore(slug) {
             var next = JSON.parse(JSON.stringify(cur || { invoices: [] }));
             next.invoices = (next.invoices || []).concat([{
               id: id, number: up.number, date: up.date || H.print(new Date()),
-              period: period, total: Number(up.total),
+              period: period, total: (up.total == null || up.total === '') ? null : Number(up.total),
               approvedTotal: exp.total,
-              diff: Math.round((Number(up.total) - exp.total) * 100) / 100,
+              diff: (up.total == null || up.total === '') ? null : Math.round((Number(up.total) - exp.total) * 100) / 100,
+              numberUsedBefore: !!numAgain,
+              additional: exp.extra || undefined,
               note: up.note || '', file: path,
               lines: exp.lines.map(function (l) {
                 return { orderId: l.order.id, subject: l.order.subject,
@@ -10004,10 +10012,10 @@ function loadCompanyCore(slug) {
              page still cannot email anybody. */
           return notify(C.slug, {
             kind: 'invoice-submitted', company: C.F.company,
-            invoice: up.number, period: period, total: Number(up.total),
+            invoice: up.number, period: period, total: (up.total == null || up.total === '') ? null : Number(up.total),
             who: who().name, to: 'jcritchley@mismo.org',
             said: C.F.company + ' has submitted invoice ' + up.number + ' for ' +
-                  H.periodLabel(period) + ', ' + money(Number(up.total)) + '.',
+                  H.periodLabel(period) + ', ' + ((up.total == null || up.total === '') ? 'no total given' : money(Number(up.total))) + '.',
             raisedOn: at, forAttentionOf: 'jcritchley@mismo.org', sent: false, sentOn: null })
             .then(function () {
               /* ⚠ A second notice, to the person who pressed the button.
@@ -10016,10 +10024,10 @@ function loadCompanyCore(slug) {
                  next thing they hear is nothing for a week. */
               return notify(C.slug, withCompanyCopies(C, {
                 kind: 'invoice-received', company: C.F.company,
-                invoice: up.number, period: period, total: Number(up.total),
+                invoice: up.number, period: period, total: (up.total == null || up.total === '') ? null : Number(up.total),
                 to: senderEmail(C), toName: who().name, who: who().name,
                 said: 'MISMO has received invoice ' + up.number + ' for ' +
-                      H.periodLabel(period) + ', ' + money(Number(up.total)) +
+                      H.periodLabel(period) + ', ' + ((up.total == null || up.total === '') ? 'no total given' : money(Number(up.total))) +
                       '. It is with MISMO for review — you will be emailed again once it has ' +
                       'been approved and sent to accounts payable.',
                 raisedOn: at, forAttentionOf: null, sent: false, sentOn: null }));
@@ -10027,6 +10035,7 @@ function loadCompanyCore(slug) {
         })
         .then(function () {
           INV.up = null; INV.reviewsOff = null; INV.reviewsOn = null; rvTicksDrop();
+          INV.extraFor = null; INV.extraPeriod = null;
           toast('Invoice ' + up.number + ' has been submitted.', 'good');
           refresh();
         })
@@ -11810,24 +11819,21 @@ function loadCompanyCore(slug) {
       'against the time MISMO holds. <b>Approving one is what locks the weeks behind it</b> — ' +
       'until you do, the company can still correct them. Sending one back with a question hands ' +
       'the hours back too.</p>' +
-      '<div class="tot"><span class="tot-l">Waiting for You</span><span class="tot-v">' +
-      g.waiting.length + (g.waiting.length === 1 ? ' invoice' : ' invoices') +
-      (mismatch ? ' · ' + mismatch + ' that do not match' : '') +
-      (g.missing.length ? ' · ' + g.missing.length + ' not in yet' : '') +
-      (payable ? ' · ' + payable + ' with payable' : '') +
+      '<div class="tot"><span class="tot-l">This Month</span><span class="tot-v">' +
+      g.missing.length + ' outstanding · ' +
+      g.waiting.length + ' waiting for you' +
+      (mismatch ? ' (' + mismatch + ' that do not match)' : '') +
       '</span></div>';
 
     var body = '';
-    if (g.waiting.length) {
-      body += '<div class="rows">' + g.waiting.map(function (r) { return invRow(r); }).join('') + '</div>';
-    } else {
-      body += '<div class="note ok"><b>Nothing is waiting on you.</b></div>';
-    }
-
+    /* ⚠ JONNA, 14 Dec 2026: "i just need to see who is outstanding for the month ... it's
+       weird how you have the invoices page grouped." Phoenix's November invoice sat unsent
+       for eleven days under a list of invoices already done. Who has NOT sent comes first,
+       then what is waiting on her; what is finished is out of the way. */
     if (g.missing.length) {
-      body += '<h3 class="subh">Not In Yet</h3>' +
+      body += '<h3 class="subh">Outstanding \u2014 Not Sent Yet</h3>' +
         '<p class="lede">These companies have time MISMO can be invoiced for and have not sent an ' +
-        'invoice. <b>Nothing is wrong</b> — it is what you would chase.</p>' +
+        'invoice. Chase these, or record one they emailed you.</p>' +
         '<div class="rows">' + g.missing.map(function (m) {
           var due = H.dueDate ? H.dueDate(m.period) : null;
           var ds = H.dueState ? H.dueState(m.period, new Date()) : null;
@@ -11852,13 +11858,40 @@ function loadCompanyCore(slug) {
             reviewsTable(m.exp.reviews) +
           '<p class="fineprint">This is what their invoice should come to if nothing changes. ' +
             'They see the same figure on their own screen.</p>' +
+            /* ⚠ Jonna, 14 Dec 2026: "this is phoenix's november invoice - submit it". A company
+               that emails its invoice instead is recorded here, exactly as if it had sent it
+               itself, and then approved like any other. Nothing is emailed by recording it. */
+            '<div class="recinv" data-recinv="' + esc(m.C.slug + '|' + m.period) + '">' +
+            '<h4 class="subh">They Sent It to You Instead? Record It Here</h4>' +
+            '<div class="revgrid">' +
+            '<div class="f"><label>Their Invoice PDF</label><input type="file" accept="application/pdf" ' +
+              'class="rec-file" aria-label="Their invoice PDF"></div>' +
+            '<div class="f"><label>Invoice Number</label><input type="text" class="rec-num" ' +
+              'aria-label="Invoice number"></div>' +
+            '<div class="f"><label>Total on Their Invoice</label><input type="number" step="0.01" ' +
+              'class="rec-total" aria-label="Total on their invoice"></div>' +
+            '</div><div class="f"><label>A Note</label><input type="text" class="rec-note" ' +
+              'aria-label="A note" placeholder="Optional"></div>' +
+            '<div class="onebar"><button class="gobtn" type="button" data-recgo="' +
+              esc(m.C.slug + '|' + m.period) + '">Record Their Invoice</button></div>' +
+            '<p class="fineprint">It then waits for you under Waiting for You, like any invoice they send. ' +
+              'Nothing is emailed until you approve it.</p></div>' +
             '</div></div>';
         }).join('') + '</div>';
+    } else {
+      body += '<div class="note good"><b>Every company has sent its invoice.</b></div>';
+    }
+    body += '<h3 class="subh">Waiting for You</h3>';
+    if (g.waiting.length) {
+      body += '<div class="rows">' + g.waiting.map(function (r) { return invRow(r); }).join('') + '</div>';
+    } else {
+      body += '<div class="note ok"><b>Nothing is waiting on you.</b></div>';
     }
 
     if (g.done.length) {
-      body += '<h3 class="subh">Already Dealt With</h3>' +
-        '<div class="rows">' + g.done.map(function (r) { return invRow(r); }).join('') + '</div>';
+      body += '<details class="donebox"><summary>Already sent to accounts payable (' + g.done.length +
+        ')</summary><div class="rows">' + g.done.map(function (r) { return invRow(r); }).join('') +
+        '</div></details>';
     }
     return head + body;
   }
@@ -11902,7 +11935,9 @@ function loadCompanyCore(slug) {
       (who ? ' \u00b7 ' + esc(who) : '') + '</span>' +
       (diff ? '<span class="pill bad">Does Not Match</span>'
             : '<span class="pill ' + s.tone + '">' + esc(s.label) + '</span>') +
-      '<span class="rs num">' + money(theirs) + '</span>' +
+      (iv.numberUsedBefore ? '<span class="pill warn">Number Used Before</span>' : '') +
+      (iv.total == null ? '<span class="pill warn">No Total Given</span>' : '') +
+      '<span class="rs num">' + (iv.total == null ? '\u2014' : money(theirs)) + '</span>' +
       '</div><div class="row-b">' +
       '<div class="fields">' +
       fld('Company', C.F.company, 1) +
@@ -12056,13 +12091,17 @@ function loadCompanyCore(slug) {
             : '<span class="pill ' + s.tone + '">' + esc(s.label) + '</span>') +
       (again.length ? '<span class="pill warn">Invoiced Before</span>' : '') +
       ((iv.overMax || []).length ? '<span class="pill warn">Over Maximum Fee</span>' : '') +
-      '<span class="rs num">' + money(theirs) + '</span>' +
+      /* Jonna, 14 Dec 2026: what used to stop an invoice is now a flag for her. */
+      (iv.numberUsedBefore ? '<span class="pill warn">Number Used Before</span>' : '') +
+      (iv.additional ? '<span class="pill warn">Additional Invoice</span>' : '') +
+      (iv.total == null ? '<span class="pill warn">No Total Given</span>' : '') +
+      '<span class="rs num">' + (iv.total == null ? '—' : money(theirs)) + '</span>' +
       '</div><div class="row-b">' +
       '<div class="fields">' +
       fld('Company', C.F.company, 1) +
       fld('Invoice Number', iv.number || '—', 1) +
       fld('Period', H.periodLabel(iv.period), 1) +
-      fld('Their Invoice', money(theirs), 1) +
+      fld('Their Invoice', iv.total == null ? 'No total given — check the PDF' : money(theirs), 1) +
       fld(firmPaidPerReview(C) ? 'Reviews Recorded' : 'Time MISMO Holds', money(held.total), 1) +
       fld('Difference', diff ? money(diff) : 'None', 1) +
       ((iv.overMax || []).length ? fld('Over Maximum Fee', (iv.overMax || []).map(function (m) {
@@ -12271,7 +12310,72 @@ function loadCompanyCore(slug) {
     });
   }
 
+  /* A company's invoice that reached Jonna by email, recorded for them (14 Dec 2026). The
+     record is built the same way the company's own Submit builds it. */
+  function wireRecordInvoice(list, redraw) {
+    $$('#view [data-recgo]').forEach(function (b) {
+      if (b.dataset.wired) return; b.dataset.wired = '1';
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var p = String(b.dataset.recgo).split('|'), slug = p[0], period = p[1];
+        var C = list.filter(function (c) { return c.slug === slug; })[0];
+        var box = b.closest('[data-recinv]');
+        if (!C || !box) return;
+        var f = (box.querySelector('.rec-file').files || [])[0];
+        if (!f) { toast('Choose their invoice PDF first.', 'warn'); return; }
+        var numIn = box.querySelector('.rec-num').value.trim();
+        var totIn = box.querySelector('.rec-total').value;
+        var noteIn = box.querySelector('.rec-note').value.trim();
+        b.disabled = true; b.textContent = 'Recording\u2026';
+        prepareInvoicePdf(f).then(function (r) {
+          var invoices = C.invoices || [], files = C.__files || [];
+          var number = numIn || r.read.number || String(r.name || '').replace(/\.pdf$/i, '').slice(0, 40) || 'No number';
+          var total = totIn !== '' ? Number(totIn) : (r.read.total != null ? Number(r.read.total) : null);
+          var exp = expectedInvoice(C.F, files, period, reviewsOpen(C, invoices));
+          var ck = invoiceChecks(C.F, files, period, exp, invoices);
+          var overMax = ck.filter(function (c) { return c.key === 'overMax'; }).map(function (c) {
+            return { orderId: c.order.id, subject: c.order.subject, sofar: c.sofar, max: c.max };
+          });
+          var at = new Date().toISOString();
+          var id = 'iv' + Date.now().toString(36);
+          var path = 'invoices/files/' + C.slug + '-' + id + '.pdf';
+          return R.commit(keyFor(C.slug), [R.binaryFile(path, r.b64)],
+              'invoice ' + number + ' \u2014 ' + C.F.company + ' (recorded by MISMO)')
+            .then(function () {
+              return R.update(keyFor(C.slug), 'invoices/' + C.slug + '.json', function (cur) {
+                var next = JSON.parse(JSON.stringify(cur || { invoices: [] }));
+                next.invoices = (next.invoices || []).concat([{
+                  id: id, number: number, date: r.read.date || H.print(new Date()),
+                  period: period, total: total, approvedTotal: exp.total,
+                  diff: total == null ? null : Math.round((total - exp.total) * 100) / 100,
+                  note: noteIn, file: path,
+                  lines: exp.lines.map(function (l) {
+                    return { orderId: l.order.id, subject: l.order.subject,
+                             hours: l.hours, rate: l.rate, amount: l.amount };
+                  }),
+                  expensesTotal: exp.expensesTotal,
+                  reviews: [], reviewsTotal: 0, overMax: overMax,
+                  numberUsedBefore: numberUsed(invoices, number) || undefined,
+                  recordedByMismo: true,
+                  state: 'submitted', submittedBy: ME.name + ' (for ' + C.F.company + ')', submittedAt: at,
+                  trail: [{ what: 'Recorded by MISMO from the PDF ' + C.F.company + ' emailed', at: at, by: ME.name }]
+                }]);
+                return next;
+              }, 'invoice ' + number + ' recorded', { invoices: [] });
+            });
+        }).then(function () {
+          toast('Recorded. It is waiting for you at the top.', 'good');
+          redraw();
+        }).catch(function (er) {
+          b.disabled = false; b.textContent = 'Record Their Invoice';
+          if (er && er.tooBig) toast(er.message, 'warn'); else failed(er);
+        });
+      });
+    });
+  }
+
   function wireInvoiceDecisions(list, redraw) {
+    wireRecordInvoice(list, redraw);
     function ctx(tag) {
       var p = String(tag).split('|');
       var C = null, iv = null;

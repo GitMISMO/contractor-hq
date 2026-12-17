@@ -1032,6 +1032,7 @@ function tracked(dir) {
     const hits = out.list.filter(h => /^page-error:/.test(h.id));
     expect(hits.length === 1 && hits[0].level === 'Problem' && /Sample made-up failure/.test(hits[0].what), 'page error not one Problem line: ' + JSON.stringify(out.list));
     expect(!out.toasts.length, 'a page error showed a pop-up: ' + JSON.stringify(out.toasts));
+    if (read(path.join(DIR, 'index.html')).indexOf('CN-571') >= 0) expect(/\/errors/.test(read(path.join(DIR, 'index.html'))) && /sendErr\(msg, where\)/.test(read(path.join(DIR, 'index.html'))), 'page errors are not sent to the relay /errors route');
     await s.close();
   });
 

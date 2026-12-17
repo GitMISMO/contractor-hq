@@ -4,6 +4,10 @@ One line per change people would notice, newest first. Add a line with every new
 version name in brackets once versions began). Before October 2026 many changes were uploaded
 without descriptions; the portal has been in use since early October 2026.
 
+## 2026-12-17
+
+- Errors on people's screens are now also sent to the system's health report (the save relay's page-error route), so the Failure Watcher sees them; nothing is shown to the person and no name or address is sent. [20261217a]
+
 ## 2026-12-14
 
 - Contractor HQ never stops an invoice (Jonna: "I AM THE ONE THAT DECIDES if an invoice moves forward"). Only the PDF itself is needed. No hours on record, no total, no number (the file name stands in), a total that differs with no note, an expense invoice that differs, and a number used before all go through; MISMO sees them flagged (Number Used Before, No Total Given, Over Maximum Fee, Does Not Match). With every month invoiced, Send Another Invoice opens the form for the latest month, flagged Additional Invoice [20261214a]

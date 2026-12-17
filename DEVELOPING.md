@@ -159,6 +159,7 @@ everything else goes on **System Health**.
   without failing (`flowHealth()` on the admin view's outbox), a Problem only this page can see.
   And any file read or saved over 716,800 bytes (see Storage Watch).
 - **Page errors (CN-473, Dec 12, 2026, version 20261212a)**: `pageError()` in the relay module listens for `window` `error` and `unhandledrejection` and records a Problem `page-error:<message>` (one line per distinct message, at most 20 per page load; "Script error." and ResizeObserver noise are ignored). Never a pop-up. The check *Page errors go on System Health* covers it.
+  **CN-571 (Dec 17, 2026, version 20261217a)**: `pageError()` also calls `sendErr()`, which POSTs `{page, msg, src, line, ver}` once per message per load to the relay's `/so-phoenix/errors` (relay request 35, live in MBA Relay Request 17), no sign-in, failures ignored. The relay saves it to `health/errors.json` in that project's repository only while the project has `"pageErrors": true` in projects.json (until then it answers 404 and nothing happens): Jonna's relay chat switches it on.
 - **Messages about a person's own action stay**, calmly, without naming systems: "Your change is kept
   here and will save shortly", "This could not load just now. Try again in a few minutes", "This could
   not be saved just now. Nothing was lost". `review.html` (from `tools/make_review.py`) words its

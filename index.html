@@ -6,7 +6,7 @@
      A new outside service is added HERE and in tests/run.js (SAFETY_LIST), or it is blocked. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rgvdi67cg27o5kcmiytcqbqnrm0hmztx.lambda-url.us-east-1.on.aws https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Which saved version this is: set by tools/new-version.sh, checked by Publish a Version. -->
-<meta name="so-version" content="20261214a">
+<meta name="so-version" content="20261217a">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="expenses.webmanifest">
 <meta name="theme-color" content="#0d314c">
@@ -2472,12 +2472,25 @@ c57 -33 76 -84 76 -200 0 -116 -19 -167 -76 -200 -32 -19 -52 -20 -294 -20
   /* Page errors (CN-473, orders-errs, Dec 12, 2026): a script error or an unhandled
      promise failure on a person's screen goes on System Health as a Problem, never
      a pop-up. One line per distinct message, at most 20 lines per page load. */
-  var ERRS = 0;
+  var ERRS = 0, SENT = {};
+  /* Also sent to the save relay's POST /<project>/errors (relay request 35, in MBA
+     Relay Request 17, live Dec 14, 2026) so the Failure Watcher sees it (CN-571).
+     No sign-in; the relay blanks emails and numbers. Once per message per page load;
+     if the project is not switched on yet (404) or anything fails, nothing happens. */
+  function sendErr(msg, where) {
+    try {
+      if (!BASE || SENT[msg]) return; SENT[msg] = 1;
+      var m = /^([^:]+):(\d+)/.exec(where || '');
+      var vm = document.querySelector('meta[name="so-version"]');
+      navigator.sendBeacon(BASE + '/so-phoenix/errors', JSON.stringify({ page: location.pathname, msg: msg, src: m ? m[1] : '', line: m ? +m[2] : 0, col: 0, ver: vm ? vm.content : '' }));
+    } catch (e) {}
+  }
   function pageError(msg, where) {
     msg = String(msg || '').replace(/\s+/g, ' ').slice(0, 160);
     if (!msg || /^Script error\.?$/i.test(msg) || /ResizeObserver loop/i.test(msg)) return;
     var id = 'page-error:' + msg;
     if (!HEALTH[id]) { if (ERRS >= 20) return; ERRS++; }
+    sendErr(msg, where);
     health('Problem', id, 'A screen here hit an error: ' + msg + (where ? ' (' + where + ')' : '') + '.',
       'Open the page again; if it keeps happening, tell the person who builds this page.');
   }
